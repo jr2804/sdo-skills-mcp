@@ -8,6 +8,8 @@ wheels/
 .coverage
 coverage.xml
 htmlcov/
+.pytest_cache/
+.ruff_cache/
 
 # Documentation build output (zensical / mkdocs)
 site/
@@ -32,7 +34,6 @@ nul
 # Virtual environments
 .venv
 *.env
-uv.lock
 
 # Dev tools/MCP server data/dirs
 /.config/chunkhound/db
@@ -44,10 +45,6 @@ uv.lock
 /.tmp
 /tmp
 /temp
-
-# Copier answers (regenerated on update)
-.copier-answers.yml
-
 
 # Skills lock file
 skills-lock.json
@@ -66,13 +63,29 @@ mcporter.json
 .vscode/
 .opencode/
 
-# .agents/ DOX files — track .md and history/, ignore everything else tools may drop
+# .agents/ DOX files — track .md and the state subtrees, ignore everything
+# else tools may drop
 /.agents/*
 !/.agents/*.md
 !/.agents/history/
 !/.agents/history/**
+!/.agents/files/
+!/.agents/files/**
+!/.agents/policies/
+!/.agents/policies/**
+!/.agents/tools/
+!/.agents/tools/**
+!/.agents/maintenance/
+!/.agents/maintenance/**
 # Implementation plans — mutable working artifacts, never committed
 /.agents/plans/
 
 # custom/local/misc. files
 mise.local.toml
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*
