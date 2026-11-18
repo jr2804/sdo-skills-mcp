@@ -1,8 +1,6 @@
 # SDO Skills MCP
 
 Serve the SDO writing skills (ETSI, 3GPP, ITU-T) over the Model Context Protocol.
-Companion to `sdo-writer` (the agent and installer) and `jr2804/sdo-skills` (the skill
-content).
 
 ## DOX — self-documenting AGENTS.md hierarchy
 
@@ -94,59 +92,19 @@ change. Summary:
 
 _Always-injected_ — keep minimal. Everything else → `.agents/` files.
 
-1. **Skill bodies live in `jr2804/sdo-skills`.** This repo ships the server only;
-   fix a skill there, never in a copy under a root.
-2. **Profiles are data.** `src/sdo_skills_mcp/catalog.toml` (layers) and
-   `src/sdo_skills_mcp/profiles/*.toml` (composition) decide what every host serves.
-   A new profile is a TOML file, not a branch in the CLI.
-3. **First root wins.** Roots are layered by skill name in the order given; inside one
-   root the first path in sorted path order wins — not the deepest, and only
-   accidentally the shallowest. `discover_skills` must keep that order stable.
-4. **No validation of our own.** The skill folder name must equal the frontmatter
-   `name:`, but that rule belongs to FastMCP's parser ("Skill folder 'x' must match
-   its SKILL.md name 'y'"); we wrap its error as `CatalogError` and add no second
-   opinion.
-5. **Delivery is read-only and complete.** The server never writes, installs, or
-   copies skills to disk, and everything reachable through the skills extension is
-   reachable through `sdo_read_skill` — the compat tools are not a reduced mode.
-6. **Only `server.py` builds the server.** `catalog.py` may use the FastMCP `Skill`
-   model, but must not import the server, so the catalog stays testable without one.
-7. **The CLI surface is a contract.** Commands `serve`, `profiles`, `catalog`, `check`,
-   their option spellings, `SDO_SKILLS_ROOTS`, and exit code 1 on a catalog error stay
-   stable unless the change is deliberate. Bare invocation prints help and exits 0
-   (Cyclopts; `tests/test_cli.py` pins the exit codes).
-8. **100 % coverage is the gate.** `mise test` (= `uv run pytest`) fails below 100 %,
-   so every new behaviour needs a test; a focused run needs `--no-cov`.
-9. **Windows fixtures use `newline="\n"`.** CRLF breaks the exact-output asserts.
-10. **`uvx` caches per version.** After editing the package without a version bump,
-    `uv cache clean sdo-skills-mcp` (or `UV_NO_CACHE=1`) — otherwise the run serves
-    the stale build.
-11. **Versions come from git tags.** `release.yml` computes Calver `YYYY.MM.N` and tags
-    `main`; the version is dynamic (`uv-dynamic-versioning`) and `__about__.py` reads
-    installed metadata — there is no version field in the repo to bump by hand.
-12. **A commit message can veto the release.** `[skip release]` anywhere in the last
-    commit message makes `.github/workflows/release.yml` skip the tag and the GitHub
-    release; use it for a commit that must not cut a version.
-13. **Python 3.14 is the floor.** `requires-python = ">=3.14"`; CI also tests 3.15-dev
-    on Linux/macOS/Windows. Go through `uv`/`mise` (`.python-version` selects 3.14),
-    not the system interpreter.
-14. **Keep CI actions on Node 24 majors.** `jdx/mise-action@v5`, `actions/checkout@v7`,
-    `actions/setup-python@v7`, `actions/configure-pages@v6`,
-    `actions/upload-pages-artifact@v5` — the template still pins the Node 20 era, so
-    `copier update` will conflict on the workflow files and the local pins win.
-    `astral-sh/setup-uv` stays at `@v7`: it has no `v8`+ major tag, and `v7` already
-    runs on Node 24.
+[Fill with 5–10 essential, frequently-broken rules specific to this project.]
 
 ## Child DOX Index
 
 Start lean. Add child AGENTS.md entries incrementally when boundaries become durable.
 
-No child AGENTS.md files exist yet. Durable boundaries in this project:
+Top-level boundaries in this project:
 
 - `src/sdo_skills_mcp/` (primary package code)
 - `tests/` (test suite)
 - `docs/` (documentation)
 - `.config/mise/` (task/tooling configuration)
+- `.config/mise/conf.d/` (dev-feature MCP and skills task fragments)
 
 ## ⛔ No Patching
 

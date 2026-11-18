@@ -1,4 +1,4 @@
-"""SDO writing skills served over the Model Context Protocol."""
+"""sdo_skills_mcp package."""
 
 from __future__ import annotations
 

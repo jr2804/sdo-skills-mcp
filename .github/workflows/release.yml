@@ -18,41 +18,9 @@ defaults:
 
 jobs:
 
-  # A commit message containing "[skip release]" suppresses the whole release
-  # path: no tag is cut and no GitHub release is published.
-  check:
-
-    runs-on: ubuntu-latest
-
-    outputs:
-      should_release: ${{ steps.check.outputs.should_release }}
-
-    steps:
-    - name: Checkout
-      uses: actions/checkout@v7
-      with:
-        fetch-depth: 0
-        fetch-tags: true
-
-    - name: Inspect the last commit message
-      id: check
-      run: |
-        set -euo pipefail
-
-        message="$(git log -1 --pretty=%B)"
-        if printf '%s' "$message" | grep -qF '[skip release]'; then
-          echo "should_release=false" >> "$GITHUB_OUTPUT"
-          echo "::notice::Found [skip release] in the last commit message - skipping the release."
-        else
-          echo "should_release=true" >> "$GITHUB_OUTPUT"
-        fi
-
   release:
 
-    needs:
-    - check
-
-    if: ${{ needs.check.outputs.should_release == 'true' && github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' }}
 
     runs-on: ubuntu-latest
     permissions:
@@ -60,13 +28,13 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@v5
       with:
         fetch-depth: 0
         fetch-tags: true
 
     - name: Setup Python
-      uses: actions/setup-python@v7
+      uses: actions/setup-python@v6
       with:
         python-version: "3.14"
 

@@ -2,40 +2,55 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Annotated
 
 from cyclopts import Parameter
+from cyclopts.types import StdioPath
 
-# Environment variable holding the skill roots (os.pathsep-separated).
-ROOTS_ENV = "SDO_SKILLS_ROOTS"
+# Application name for environment variables
+APP_NAME_UPPERCASE = "SDO_SKILLS_MCP"
 
-# Command-specific arguments
+# Global options
 
-Profile = Annotated[
-    str,
-    Parameter(help="Writer profile to serve."),
-]
-
-Root = Annotated[
-    list[Path] | None,
+OutputFile = Annotated[
+    str | None,
     Parameter(
-        name="--root",
-        help="Skills root; repeatable, first root wins.",
+        name="--output-file",
+        alias="-o",
+        help="Path to output file",
+        env_var=f"{APP_NAME_UPPERCASE}_OUTPUT_FILE",
     ),
 ]
 
-Transport = Annotated[
-    str,
-    Parameter(help="Transport: stdio or http."),
+Cache = Annotated[
+    bool,
+    Parameter(
+        help="Enable or disable caching",
+        env_var=f"{APP_NAME_UPPERCASE}_CACHE",
+    ),
 ]
 
-Host = Annotated[
+# Command-specific arguments
+
+NameArg = Annotated[
     str,
-    Parameter(help="Bind address for the http transport."),
+    Parameter(help="Name to greet"),
 ]
 
-Port = Annotated[
-    int,
-    Parameter(help="Port for the http transport."),
+InputFileArg = Annotated[
+    StdioPath | None,
+    Parameter(
+        name="--input-file",
+        help='File containing names to greet (one per line, "-" for stdin)',
+    ),
+]
+
+NumberArg1 = Annotated[
+    float,
+    Parameter(help="First number"),
+]
+
+NumberArg2 = Annotated[
+    float,
+    Parameter(help="Second number"),
 ]

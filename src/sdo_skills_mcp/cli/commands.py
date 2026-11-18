@@ -2,102 +2,74 @@
 
 from __future__ import annotations
 
-import os
-import sys
-from pathlib import Path
-
-from sdo_skills_mcp.catalog import (
-    CatalogError,
-    available_profiles,
-    discover_skills,
-    load_layers,
-    load_profile,
-    resolve,
-)
 from sdo_skills_mcp.cli import args
-from sdo_skills_mcp.server import build_server
+
+# ═══════════════════════════════════════════════════════════════════════════
+# DEMO COMMANDS — REPLACE ME!
+#
+# `default`, `greet` and `add` only demonstrate the Cyclopts CLI plumbing:
+# argument definitions in args.py, command functions in this file, and
+# registration in app.py. They are NOT real functionality of this project.
+#
+# To add your real commands:
+#   1. Delete the demo commands below (or repurpose `default`).
+#   2. Write each real command as a plain function in this file, using the
+#      argument types from args.py and a docstring (it becomes --help text).
+#   3. Register each command in app.py: `app.command(commands.your_cmd)`.
+#
+# Do NOT add @app.command decorators here and do NOT import `app` from
+# app.py: that creates a circular import and makes pyreorder reorder this
+# module into a broken state. Keep every command a plain top-level function.
+# ═══════════════════════════════════════════════════════════════════════════
+
+# Default command (runs when no command provided)
 
 
-def serve(
+def default() -> None:
+    """Default command showing welcome message."""
+    print("Welcome to SDO Skills MCP!")
+    print("Use --help to see available commands.")
+
+
+# Greet command
+
+
+def greet(
+    name: args.NameArg,
     *,
-    profile: args.Profile = "etsi",
-    root: args.Root = None,
-    transport: args.Transport = "stdio",
-    host: args.Host = "127.0.0.1",
-    port: args.Port = 8000,
+    input_file: args.InputFileArg = None,
+    output_file: args.OutputFile = None,
+    cache: args.Cache = True,
 ) -> None:
-    """Serve one writer profile over MCP."""
-    try:
-        profile_model, skills = resolve(profile, _roots(root))
-    except CatalogError as exc:
-        raise _fail(exc) from exc
-
-    mcp = build_server(profile_model, skills)
-    print(f"serving {len(skills)} skills for profile {profile_model.id} over {transport}", file=sys.stderr)
-    if transport == "stdio":
-        mcp.run(transport="stdio")
+    """Greet a person by name."""
+    if input_file:
+        # Read names from a file or stdin ("-")
+        names = [line.strip() for line in input_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+        for n in names:
+            print(f"Hello, {n}!")
     else:
-        mcp.run(transport="http", host=host, port=port)
+        print(f"Hello, {name}!")
+
+    # Show option values (for demonstration)
+    if output_file:
+        print(f"Output file: {output_file}")
+    print(f"Cache: {'enabled' if cache else 'disabled'}")
 
 
-def profiles() -> None:
-    """List the writer profiles."""
-    for profile_id in available_profiles():
-        profile = load_profile(profile_id)
-        print(f"{profile.id:8} {profile.title:16} {profile.description}")
+# Add command
 
 
-def catalog(
+def add(
+    number1: args.NumberArg1,
+    number2: args.NumberArg2,
     *,
-    profile: args.Profile = "etsi",
-    root: args.Root = None,
+    output_file: args.OutputFile = None,
 ) -> None:
-    """List the skills a profile serves, in order."""
-    try:
-        profile_model, skills = resolve(profile, _roots(root))
-    except CatalogError as exc:
-        raise _fail(exc) from exc
+    """Add two numbers together."""
+    result = number1 + number2
+    print(f"The sum of {number1} and {number2} is {result}")
 
-    print(f"profile {profile_model.id} — {len(skills)} skills")
-    for skill in skills:
-        print(f"  {skill.name:32} {skill.description.splitlines()[0][:96]}")
-
-
-def check(
-    *,
-    root: args.Root = None,
-) -> None:
-    """Validate every skill under the roots and report what the layers expect."""
-    roots = _roots(root)
-    try:
-        skills = discover_skills(roots)
-    except CatalogError as exc:
-        raise _fail(exc) from exc
-
-    layers = load_layers()
-    known = {name for names in layers.values() for name in names}
-    print(f"{len(skills)} skills loaded from {len(roots)} root(s)")
-    for name in sorted(skills):
-        marker = "" if name in known else "  (not in catalog.toml)"
-        print(f"  {name}{marker}")
-    unknown = sorted(known - set(skills))
-    if unknown:
-        print(f"catalog.toml lists skills no root provides: {', '.join(unknown)}", file=sys.stderr)
-
-
-def _roots(root: list[Path] | None) -> list[Path]:
-    """The roots given on the command line, else the roots from the environment."""
-    return list(root) if root else roots_from_env()
-
-
-def roots_from_env() -> list[Path]:
-    """Roots from ``SDO_SKILLS_ROOTS`` (os.pathsep-separated), else ``./skills``."""
-    raw = os.environ.get(args.ROOTS_ENV, "")
-    parts = [part for part in raw.split(os.pathsep) if part]
-    return [Path(part) for part in parts] or [Path("skills")]
-
-
-def _fail(exc: CatalogError) -> SystemExit:
-    """Report a catalog error on stderr and exit with code 1."""
-    print(f"error: {exc}", file=sys.stderr)
-    return SystemExit(1)
+    if output_file:
+        with open(output_file, "w", encoding="utf-8") as f:
+            f.write(str(result))
+        print(f"Result written to {output_file}")

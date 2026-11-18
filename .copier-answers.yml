@@ -20,5 +20,5 @@ auto_sync_uv: skip
 include_format_tasks: True
 include_lint_tasks: True
 include_quality_tasks: True
-include_mcp_tasks: False
-feature_groups: slop,codebase,dev,tracking,docs,general,rust,coding
+include_mcp_tasks: True
+feature_groups: tracking

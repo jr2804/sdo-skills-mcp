@@ -28,11 +28,12 @@ app = App(
 # Register commands. Commands are plain functions in commands.py — no
 # @app.command decorators there, no import of `app`: this avoids the
 # circular import (commands.py <-> app.py) and keeps pyreorder from
-# re-sorting this file into a broken state.
-app.command(commands.serve)
-app.command(commands.profiles)
-app.command(commands.catalog)
-app.command(commands.check)
+# re-sorting this file into a broken state. Replace the demo commands
+# below with your own: `app.command(commands.your_command)`.
+app.command(commands.greet)
+app.command(commands.add)
+app.command(commands.default, name="default")
+app.default(commands.default)  # `sdo-skills-mcp` with no arguments
 
 # Enable `sdo-skills-mcp --install-completion`.
 app.register_install_completion_command()
