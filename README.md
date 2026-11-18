@@ -103,8 +103,10 @@ sdo-skills-mcp --install-completion
 ```bash
 mise dev        # uv sync -U --dev --all-extras --all-groups
 mise test       # uv run pytest --cov=sdo_skills_mcp   (100 % coverage gate)
-mise lint       # ruff + ty + codespell
-mise format     # ruff format + pyreorder
+mise lint       # ruff check --fix --unsafe-fixes
+mise typecheck  # ty check src/ tests/   (in neither `mise all` nor CI)
+mise spell      # codespell src/ tests/
+mise format     # pyreorder + ruff format + ruff import sort
 mise all        # test + lint + spell + format + format-md + docs
 ```
 
@@ -124,8 +126,8 @@ pre-commit run --all-files
 Documentation (Zensical):
 
 ```bash
-mise docs-serve          # live preview at http://localhost:8000
-mise docs-build          # build static site to site/
+mise docs                # build the docs (uv run --link-mode=copy zensical build)
+uv run zensical serve    # live preview
 ```
 
 ## Project Structure
@@ -174,7 +176,7 @@ GitHub Actions runs on every push and PR:
 
 | Workflow | Triggers | Jobs |
 |----------|----------|------|
-| **CI** (`ci.yml`) | push, PR to main | quality (ruff, ty, codespell) + test matrix (3.14, 3.15-dev on Linux/macOS/Windows) + docs build |
+| **CI** (`ci.yml`) | push, PR to main | quality (ruff, codespell) + test matrix (3.14, 3.15-dev on Linux/macOS/Windows) + docs build |
 | **Docs** (`docs.yml`) | push to main (docs, README, `zensical.toml`) | builds the Zensical site and deploys it to <https://jr2804.github.io/sdo-skills-mcp/> |
 | **Release** (`release.yml`) | push to main | computes the next calendar version (`YYYY.MM.N`), tags the commit, builds the package, publishes a GitHub release with the artifacts |
 

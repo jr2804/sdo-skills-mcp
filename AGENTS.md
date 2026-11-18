@@ -113,17 +113,24 @@ _Always-injected_ — keep minimal. Everything else → `.agents/` files.
    model, but must not import the server, so the catalog stays testable without one.
 7. **The CLI surface is a contract.** Commands `serve`, `profiles`, `catalog`, `check`,
    their option spellings, `SDO_SKILLS_ROOTS`, and exit code 1 on a catalog error stay
-   stable unless the change is deliberate.
+   stable unless the change is deliberate. Bare invocation prints help and exits 0
+   (Cyclopts; `tests/test_cli.py` pins the exit codes).
 8. **100 % coverage is the gate.** `mise test` (= `uv run pytest`) fails below 100 %,
    so every new behaviour needs a test; a focused run needs `--no-cov`.
 9. **Windows fixtures use `newline="\n"`.** CRLF breaks the exact-output asserts.
 10. **`uvx` caches per version.** After editing the package without a version bump,
     `uv cache clean sdo-skills-mcp` (or `UV_NO_CACHE=1`) — otherwise the run serves
     the stale build.
-11. **A commit message can veto the release.** `[skip release]` anywhere in the last
+11. **Versions come from git tags.** `release.yml` computes Calver `YYYY.MM.N` and tags
+    `main`; the version is dynamic (`uv-dynamic-versioning`) and `__about__.py` reads
+    installed metadata — there is no version field in the repo to bump by hand.
+12. **A commit message can veto the release.** `[skip release]` anywhere in the last
     commit message makes `.github/workflows/release.yml` skip the tag and the GitHub
     release; use it for a commit that must not cut a version.
-12. **Keep CI actions on Node 24 majors.** `jdx/mise-action@v5`, `actions/checkout@v7`,
+13. **Python 3.14 is the floor.** `requires-python = ">=3.14"`; CI also tests 3.15-dev
+    on Linux/macOS/Windows. Go through `uv`/`mise` (`.python-version` selects 3.14),
+    not the system interpreter.
+14. **Keep CI actions on Node 24 majors.** `jdx/mise-action@v5`, `actions/checkout@v7`,
     `actions/setup-python@v7`, `actions/configure-pages@v6`,
     `actions/upload-pages-artifact@v5` — the template still pins the Node 20 era, so
     `copier update` will conflict on the workflow files and the local pins win.

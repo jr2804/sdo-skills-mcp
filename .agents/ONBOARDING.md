@@ -14,11 +14,13 @@ this repo owns the server, the profile composition, and the CLI. Full docs at
 ## Quick start
 
 ```bash
-mise dev        # install dependencies (uv sync --dev)
-mise test       # run pytest with coverage
-mise lint       # ruff + ty + codespell
-mise format     # ruff format + isort + pyreorder
-mise all        # test + lint + format in one pass
+mise dev        # install dependencies (uv sync -U --dev --all-extras --all-groups)
+mise test       # run pytest with coverage (100 % gate)
+mise lint       # ruff check --fix --unsafe-fixes
+mise typecheck  # ty check — in neither `mise all` nor CI; run it explicitly
+mise spell      # codespell
+mise format     # pyreorder + ruff format + ruff import sort
+mise all        # test → lint → spell → format → format-md → docs
 
 uv run sdo-skills-mcp profiles                   # list the profiles
 uv run sdo-skills-mcp catalog --profile etsi     # list the skills of a profile
@@ -59,6 +61,15 @@ uv run sdo-skills-mcp check --root <skills>      # validate a real skills checko
 
 Roots come from `--root` (repeatable, first root wins) or from `SDO_SKILLS_ROOTS`
 (`os.pathsep`-separated).
+
+## Issue tracker (beads)
+
+Issues live in an embedded Dolt database under `.beads/` (prefix `sdo`); drive it
+with `bd`. `bd` and `dolt` are mise tools (`.config/mise/config.toml`); never run
+the raw `dolt` CLI against the database — it corrupts bd's journal. Sync rides
+the existing origin (`refs/dolt/data`): `bd dolt pull` / `bd dolt push`;
+`.beads/issues.jsonl` is a viewer export, not sync. Run `bd prime` at session
+start for workflow context. Details: `.beads/README.md`.
 
 ## Where to dig deeper
 
