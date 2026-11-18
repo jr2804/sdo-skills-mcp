@@ -67,9 +67,13 @@ Roots come from `--root` (repeatable, first root wins) or from `SDO_SKILLS_ROOTS
 Issues live in an embedded Dolt database under `.beads/` (prefix `sdo`); drive it
 with `bd`. `bd` and `dolt` are mise tools (`.config/mise/config.toml`); never run
 the raw `dolt` CLI against the database — it corrupts bd's journal. Sync rides
-the existing origin (`refs/dolt/data`): `bd dolt pull` / `bd dolt push`;
-`.beads/issues.jsonl` is a viewer export, not sync. Run `bd prime` at session
-start for workflow context. Details: `.beads/README.md`.
+this repo's own origin as the Dolt remote: the data lives on the dedicated ref
+`refs/dolt/data` (plus the helper ref `refs/heads/__dolt_remote_info__`) beside
+the code branches; `bd dolt pull` / `bd dolt push`. This repo is PUBLIC, so
+created issues are publicly fetchable through that ref — an explicit owner
+decision (2026-11-19); never put secrets in issues. `.beads/issues.jsonl` is a
+viewer export, not sync. Run `bd prime` at session start for workflow context.
+Details: `.beads/README.md`.
 
 ## Where to dig deeper
 
