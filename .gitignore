@@ -89,3 +89,6 @@ mise.local.toml
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+
+# Optimistic dependency resolution — no committed lockfile (regenerated locally by uv)
+/uv.lock
