@@ -5,11 +5,13 @@ project structure or tooling changes significantly.
 
 ## Project
 
-Serve the SDO writing skills (ETSI, 3GPP, ITU-T) over the Model Context Protocol.
-One MCP server per writer profile (`etsi`, `3gpp`, `itut`); the host reads the skills
-as resources or through two compat tools. Skill bodies live in `jr2804/sdo-skills` —
-this repo owns the server, the profile composition, and the CLI. Full docs at
-`README.md` or `docs/`.
+Serve named sets of agent skills (skillsets) over the Model Context Protocol.
+A `conf.d/*.toml` file declares **groups** (named lists of git or local sources) and
+**profiles** (the groups plus optional skill filter a host serves); `sync` fetches
+git sources into a cache, `serve` runs one MCP server per profile. Works with any
+agent-skills repository; `jr2804/sdo-skills` is the reference one (`examples/conf.d/sdo.toml`).
+Skill bodies live in those repositories — this repo owns the server, the source
+resolution, and the CLI. Full docs at `README.md` or `docs/`.
 
 ## Quick start
 
@@ -22,9 +24,10 @@ mise spell      # codespell
 mise format     # pyreorder + ruff format + ruff import sort
 mise all        # test → lint → spell → format → format-md → docs
 
-uv run sdo-skills-mcp profiles                   # list the profiles
-uv run sdo-skills-mcp catalog --profile etsi     # list the skills of a profile
-uv run sdo-skills-mcp check --root <skills>      # validate a real skills checkout
+uv run skillsets-mcp sync --config examples/conf.d      # fetch the git sources
+uv run skillsets-mcp profiles --config examples/conf.d  # list the profiles
+uv run skillsets-mcp catalog --profile etsi             # list the skills of a profile
+uv run skillsets-mcp check                              # validate every group
 ```
 
 ## Entry points (read these first)
@@ -35,17 +38,17 @@ uv run sdo-skills-mcp check --root <skills>      # validate a real skills checko
 | `.agents/POLICIES.md` | Boundaries, priorities, verification |
 | `.agents/FILES.md` | Source-of-truth locations for this package |
 | `.agents/HISTORY.md` | Past decisions and rationale |
-| `src/sdo_skills_mcp/catalog.toml` | Skill layers — what the catalog knows |
-| `src/sdo_skills_mcp/profiles/*.toml` | Profile composition — what a host serves |
+| `examples/conf.d/sdo.toml` | Reference groups and profiles |
+| `src/skillsets_mcp/config.py` | Config schema and validation |
+| `src/skillsets_mcp/sources.py` | Source syntax |
 | `pyproject.toml` | Dependencies, pytest config, build backend |
 | `.copier-answers.yml` | Template answers (regenerated on `copier update`) |
 
 ## Layout
 
-- **`src/sdo_skills_mcp/`** — primary package source (src layout)
-- **`src/sdo_skills_mcp/cli/`** — Cyclopts CLI (`app.py`, `args.py`, `commands.py`)
-- **`src/sdo_skills_mcp/catalog.toml`**, **`profiles/`** — layer and profile data
-  (packaged as wheel artifacts)
+- **`src/skillsets_mcp/`** — primary package source (src layout)
+- **`src/skillsets_mcp/cli/`** — Cyclopts CLI (`app.py`, `args.py`, `commands.py`)
+- **`examples/conf.d/`** — reference configuration
 - **`tests/`** — pytest suite (100% coverage gate)
 - **`docs/`** — Zensical / MkDocs Material documentation
 - **`.config/mise/`** — task runner config (`config.toml` + `conf.d/` fragments)
@@ -54,13 +57,16 @@ uv run sdo-skills-mcp check --root <skills>      # validate a real skills checko
 
 | Command | Purpose |
 | ------- | ------- |
-| `serve` | Run the MCP server for one profile (`--profile`, `--root`, `--transport`, `--host`, `--port`) |
+| `serve` | Run the MCP server for one profile (`--profile`, `--config`, `--cache`, `--transport`, `--host`, `--port`) |
 | `profiles` | List the available profiles |
-| `catalog` | List the skills a profile serves |
-| `check` | Validate every skill under the roots, report drift |
+| `catalog` | List the skills a profile resolves to |
+| `check` | Validate every group, report missing sources and shadowed skills |
+| `sync` | Fetch every git source into the cache and write `skills.lock.toml` |
 
-Roots come from `--root` (repeatable, first root wins) or from `SDO_SKILLS_ROOTS`
-(`os.pathsep`-separated).
+Configuration comes from `--config` (repeatable), `SKILLSETS_CONFIG`, or
+`~/.config/skillsets-mcp/conf.d/*.toml`; the cache from `--cache`,
+`SKILLSETS_CACHE`, or `~/.cache/skillsets-mcp`. `serve` never fetches: run `sync`
+first (or use local sources).
 
 ## Issue tracker (beads)
 

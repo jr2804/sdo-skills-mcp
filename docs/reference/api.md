@@ -2,4 +2,4 @@
 title: API Reference
 ---
 
-::: sdo_skills_mcp
+::: skillsets_mcp

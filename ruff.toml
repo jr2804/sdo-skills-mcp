@@ -74,4 +74,4 @@ docstring-code-format = true
 docstring-code-line-length = 160
 
 [lint.isort]
-known-first-party = ["sdo_skills_mcp"]
+known-first-party = ["skillsets_mcp"]

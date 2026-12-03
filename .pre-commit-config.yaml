@@ -1,4 +1,4 @@
-# Pre-commit hooks configuration for SDO Skills MCP
+# Pre-commit hooks configuration for Skillsets MCP
 #
 # Install pre-commit hooks:
 #   pre-commit install

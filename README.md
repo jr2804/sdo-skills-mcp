@@ -1,6 +1,6 @@
-# SDO Skills MCP
+# Skillsets MCP
 
-The standards-writing skills of the SDO Writer — ETSI, 3GPP, ITU-T — served over the
+Serve named sets of agent skills (**skillsets**) over the
 [Model Context Protocol](https://modelcontextprotocol.io), so an MCP host can read them
 without copying them into every project.
 
@@ -8,17 +8,20 @@ without copying them into every project.
 <p align="center">
   <a href="#"><img alt="Python 3.14+" src="https://img.shields.io/badge/python-3.14%2B-3776ab?logo=python"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-green.svg"></a>
-  <a href="https://github.com/jr2804/sdo-skills-mcp/actions"><img alt="CI" src="https://github.com/jr2804/sdo-skills-mcp/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/jr2804/skillsets-mcp/actions"><img alt="CI" src="https://github.com/jr2804/skillsets-mcp/actions/workflows/ci.yml/badge.svg"></a>
 </p>
 <!-- markdownlint-enable MD033 -->
 
-The server exposes the skills through the MCP Skills extension (`skills/list`, `skills/get`,
-`skill://<name>/SKILL.md` resources) and, for hosts that do not speak that extension yet,
-through two plain tools: `sdo_list_skills` and `sdo_read_skill`.
+A configuration file declares **groups** — named lists of git or local skill sources —
+and **profiles** that compose those groups. One process serves one profile. The server
+exposes the skills through the MCP Skills extension (`skills/list`, `skills/get`,
+`skill://<name>/SKILL.md` resources) and, for hosts that do not speak that extension
+yet, through two plain tools: `list_skills` and `read_skill`.
 
-Skill content is not in this repository. It lives in
-[jr2804/sdo-skills](https://github.com/jr2804/sdo-skills); this package decides *which*
-skills a profile serves and *how* they reach a host.
+Skill content is not in this repository. Any agent-skills repository works;
+[jr2804/sdo-skills](https://github.com/jr2804/sdo-skills) — the ETSI, 3GPP and ITU-T
+writing skills — is the reference one, configured in
+[`examples/conf.d/sdo.toml`](examples/conf.d/sdo.toml).
 
 ---
 
@@ -26,58 +29,94 @@ skills a profile serves and *how* they reach a host.
 
 ```bash
 # Clone and set up
-git clone https://github.com/jr2804/sdo-skills-mcp.git
-cd sdo-skills-mcp
+git clone https://github.com/jr2804/skillsets-mcp.git
+cd skillsets-mcp
 mise dev
 ```
 
-## Run it
+## Configure
 
-```bash
-uvx --from git+https://github.com/jr2804/sdo-skills-mcp sdo-skills-mcp serve \
-  --profile etsi \
-  --root ~/src/sdo-skills \
-  --root ~/src/etsi-portal-tool
+Configuration lives in one or more TOML files:
+
+```toml
+[groups.common]
+sources = ["jr2804/sdo-skills/skills/common"]
+
+[groups.etsi]
+sources = ["jr2804/sdo-skills/skills/etsi"]
+
+[groups.etsi-tools]
+sources = [{ path = "https://forge.etsi.org/rep/reimes/etsi-portal-tool", optional = true }]
+
+[profiles.etsi]
+title = "ETSI Writer"
+description = "The ETSI standards-writing skills plus the ETSI tooling."
+groups = ["common", "etsi", "etsi-tools"]
 ```
 
-Roots are skill directories: every subdirectory that holds a `SKILL.md` is one skill.
-Repeat `--root` to layer them; when two roots provide the same skill name the first wins.
-Set `SDO_SKILLS_ROOTS` (path-list separated) instead of repeating the flag. Without either,
-the server reads `./skills`.
+A source is one of:
 
-## Profiles
+- `owner/repo`, optionally `owner/repo@ref` and `owner/repo/sub/dir` — git over HTTPS
+- a full URL — `https://…`, `git@host:…`, `file://…`, including repository `/tree/<ref>/<path>` URLs
+- a local path — absolute, `./`, `../` or `~/`
+- a table for options: `{ path = "…", ref = "…", optional = true }`
+
+If the path itself contains a `SKILL.md`, it is one skill; otherwise the directory is a
+container scanned up to three levels deep, and the shallowest `SKILL.md` shadows deeper
+ones — the same convention as `npx skills add`. Within a profile, the first declared
+source of a skill name wins. A source marked `optional = true` is skipped (with a
+warning) when it cannot be found or synced; every other source is strict.
+
+Files are found from `--config` (repeatable), then `SKILLSETS_CONFIG`, then
+`~/.config/skillsets-mcp/conf.d/*.toml`.
+
+## Sync, then serve
+
+Git sources are cloned on demand, never on startup:
+
+```bash
+uvx --from git+https://github.com/jr2804/skillsets-mcp skillsets-mcp sync
+uvx --from git+https://github.com/jr2804/skillsets-mcp skillsets-mcp serve --profile etsi
+```
+
+`sync` materialises one sparse, blob-less checkout per repository (and ref) under the
+cache — `--cache`, `SKILLSETS_CACHE`, or `~/.cache/skillsets-mcp` — and records the
+resolved commits in `skills.lock.toml` beside it. `serve`, `catalog` and `check` only
+read that cache, so they are safe to run offline; an unsynced repository makes them
+fail with an instruction to run `sync`. Local sources need no sync at all.
+
+With `examples/conf.d/sdo.toml` the profiles resolve to:
 
 | Profile | Skills | Content                                            |
 | ------- | ------ | -------------------------------------------------- |
-| `etsi`  | 11     | common + ETSI layers + the ETSI portal tooling     |
-| `3gpp`  | 13     | common + the 3GPP layer                            |
-| `itut`  | 7      | common + the ITU-T layer                           |
+| `etsi`  | 11     | common + ETSI groups + the ETSI portal tooling     |
+| `3gpp`  | 13     | common + the 3GPP group                            |
+| `itut`  | 7      | common + the ITU-T group                           |
 
-The composition is data, not code: `src/sdo_skills_mcp/catalog.toml` maps layer names to
-skill names, `src/sdo_skills_mcp/profiles/<id>.toml` lists the layers a profile includes.
-Adding a skill is a catalog edit; adding a profile is a new TOML file.
+(the ETSI tooling lives in an ETSI-internal GitLab repository, so that source is
+`optional` and quietly skipped elsewhere.)
 
 ## Host configuration
 
-OpenCode (`opencode.jsonc`) — works today, tools only:
+OpenCode (`opencode.jsonc`) — the tools work in every version; builds with the skills
+extension expose the same skills natively when `experimental.mcp_skills` is on:
 
 ```jsonc
 {
   "mcp": {
-    "sdo-skills": {
+    "skillsets": {
       "type": "local",
-      "command": ["uvx", "--from", "git+https://github.com/jr2804/sdo-skills-mcp", "sdo-skills-mcp",
-                  "serve", "--profile", "etsi",
-                  "--root", "/home/me/src/sdo-skills", "--root", "/home/me/src/etsi-portal-tool"],
+      "command": ["uvx", "--from", "git+https://github.com/jr2804/skillsets-mcp", "skillsets-mcp",
+                  "serve", "--profile", "etsi"],
       "enabled": true
     }
   }
 }
 ```
 
-Claude Code (`.mcp.json`) takes the same `command` array under `mcpServers`.
-A host that implements the skills extension sees the skills natively; otherwise the two
-tools carry the same content, one file at a time.
+Claude Code (`.mcp.json`) takes the same `command` array under `mcpServers`. A host that
+implements the skills extension sees the skills natively (Claude Code 2.1.332+ in
+beta); otherwise the two tools carry the same content, one file at a time.
 
 ## Commands
 
@@ -85,24 +124,25 @@ tools carry the same content, one file at a time.
 | ----------------------------- | ------------------------------------------------------ |
 | `serve --profile <id>`        | Serve a profile over stdio (default) or `--transport http` |
 | `profiles`                    | List the profiles with their titles                     |
-| `catalog --profile <id>`      | List the skills a profile serves, in order              |
-| `check`                       | Validate every skill under the roots, flag catalog drift |
+| `catalog --profile <id>`      | List the skills a profile resolves to, in order         |
+| `check`                       | Validate every group and report what each profile resolves |
+| `sync [--profile <id>]`       | Fetch the git sources and write the lock file           |
 
-`check` is the gate to run against a checkout of the skills repository: it fails on invalid
-frontmatter, on a folder without `SKILL.md`, and reports skills that `catalog.toml` names
-but no root provides.
+`check` is the gate to run before serving: it reports missing strict sources, skipped
+optional ones, invalid skills, duplicate names, shadowed skills and profiles that
+resolve to zero skills — and exits 1 when anything is wrong.
 
 Shell completion (after the command is on your `PATH`):
 
 ```bash
-sdo-skills-mcp --install-completion
+skillsets-mcp --install-completion
 ```
 
 ## Development
 
 ```bash
 mise dev        # uv sync -U --dev --all-extras --all-groups
-mise test       # uv run pytest --cov=sdo_skills_mcp   (100 % coverage gate)
+mise test       # uv run pytest --cov=skillsets_mcp   (100 % coverage gate)
 mise lint       # ruff check --fix --unsafe-fixes
 mise typecheck  # ty check src/ tests/   (in neither `mise all` nor CI)
 mise spell      # codespell src/ tests/
@@ -133,17 +173,20 @@ uv run zensical serve    # live preview
 ## Project Structure
 
 ```text
-sdo-skills-mcp/
+skillsets-mcp/
 ├── .config/mise/               # mise task definitions
 ├── .github/workflows/          # CI + release workflows
 ├── .agents/                    # DOX state files (onboarding, policies, history)
 ├── docs/                       # Zensical documentation
-├── src/sdo_skills_mcp/
+├── examples/conf.d/sdo.toml    # reference groups and profiles
+├── src/skillsets_mcp/
 │   ├── __about__.py            # version metadata
-│   ├── catalog.toml            # layer -> skill names
-│   ├── profiles/*.toml         # profile -> layers
-│   ├── catalog.py              # load, discover, select
-│   ├── server.py               # FastMCP server, extension + compat tools
+│   ├── config.py               # conf.d loading and validation
+│   ├── sources.py              # source syntax -> local/git sources
+│   ├── cache.py                # cache layout and skills.lock.toml
+│   ├── sync.py                 # sparse git checkouts
+│   ├── catalog.py              # discovery, shadowing, profile composition
+│   ├── server.py               # FastMCP server, extension + tools
 │   └── cli/                    # Cyclopts CLI (app, args, commands)
 ├── tests/                      # Test suite
 ├── .copier-answers.yml         # Template version tracking
@@ -177,7 +220,7 @@ GitHub Actions runs on every push and PR:
 | Workflow | Triggers | Jobs |
 |----------|----------|------|
 | **CI** (`ci.yml`) | push, PR to main | quality (ruff, codespell) + test matrix (3.14, 3.15-dev on Linux/macOS/Windows) + docs build |
-| **Docs** (`docs.yml`) | push to main (docs, README, `zensical.toml`) | builds the Zensical site and deploys it to <https://jr2804.github.io/sdo-skills-mcp/> |
+| **Docs** (`docs.yml`) | push to main (docs, README, `zensical.toml`) | builds the Zensical site and deploys it to <https://jr2804.github.io/skillsets-mcp/> |
 | **Release** (`release.yml`) | push to main | computes the next calendar version (`YYYY.MM.N`), tags the commit, builds the package, publishes a GitHub release with the artifacts |
 
 Put `[skip release]` in the last commit message to suppress the release path: no tag is

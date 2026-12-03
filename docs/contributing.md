@@ -10,8 +10,8 @@ Contributions are welcome! Here's how you can help.
 
 ```bash
 # Clone the repository
-git clone https://github.com/jr2804/sdo-skills-mcp.git
-cd sdo-skills-mcp
+git clone https://github.com/jr2804/skillsets-mcp.git
+cd skillsets-mcp
 
 # Install the pinned tool versions (node, bun, ruff, ty, rumdl, pyreorder, ...)
 # then sync the dev dependencies declared in pyproject.toml.

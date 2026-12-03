@@ -1,1 +1,1 @@
-"""Tests for SDO Skills MCP."""
+"""Tests for skillsets-mcp."""

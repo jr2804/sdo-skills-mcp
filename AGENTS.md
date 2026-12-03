@@ -1,8 +1,8 @@
-# SDO Skills MCP
+# Skillsets MCP
 
-Serve the SDO writing skills (ETSI, 3GPP, ITU-T) over the Model Context Protocol.
-Companion to `sdo-writer` (the agent and installer) and `jr2804/sdo-skills` (the skill
-content).
+Serve named sets of agent skills (skillsets) over the Model Context Protocol:
+config-driven groups of git or local sources, composed into profiles. Works with any
+agent-skills repository; `jr2804/sdo-skills` is the reference one.
 
 ## DOX — self-documenting AGENTS.md hierarchy
 
@@ -94,32 +94,39 @@ change. Summary:
 
 _Always-injected_ — keep minimal. Everything else → `.agents/` files.
 
-1. **Skill bodies live in `jr2804/sdo-skills`.** This repo ships the server only;
-   fix a skill there, never in a copy under a root.
-2. **Profiles are data.** `src/sdo_skills_mcp/catalog.toml` (layers) and
-   `src/sdo_skills_mcp/profiles/*.toml` (composition) decide what every host serves.
-   A new profile is a TOML file, not a branch in the CLI.
-3. **First root wins.** Roots are layered by skill name in the order given; inside one
-   root the first path in sorted path order wins — not the deepest, and only
-   accidentally the shallowest. `discover_skills` must keep that order stable.
-4. **No validation of our own.** The skill folder name must equal the frontmatter
-   `name:`, but that rule belongs to FastMCP's parser ("Skill folder 'x' must match
-   its SKILL.md name 'y'"); we wrap its error as `CatalogError` and add no second
-   opinion.
-5. **Delivery is read-only and complete.** The server never writes, installs, or
-   copies skills to disk, and everything reachable through the skills extension is
-   reachable through `sdo_read_skill` — the compat tools are not a reduced mode.
-6. **Only `server.py` builds the server.** `catalog.py` may use the FastMCP `Skill`
-   model, but must not import the server, so the catalog stays testable without one.
-7. **The CLI surface is a contract.** Commands `serve`, `profiles`, `catalog`, `check`,
-   their option spellings, `SDO_SKILLS_ROOTS`, and exit code 1 on a catalog error stay
-   stable unless the change is deliberate. Bare invocation prints help and exits 0
-   (Cyclopts; `tests/test_cli.py` pins the exit codes).
+1. **Skill bodies live in their own repositories.** This repo ships the server only;
+   fix a skill in the repository that owns it (e.g. `jr2804/sdo-skills`), never in a
+   copy under a cache.
+2. **Skillsets are data.** `conf.d/*.toml` — `[groups.<name>]` sources and
+   `[profiles.<name>]` composition — decides what every host serves;
+   `examples/conf.d/sdo.toml` is the reference. A new skillset is a TOML file, not a
+   branch in the CLI.
+3. **Declaration order wins.** Groups resolve sources in declaration order; the first
+   declaration of a skill name wins, and inside one container the shallowest
+   `SKILL.md` shadows deeper ones (npx `skills` semantics). `discover_skills` and
+   `merge_reports` must keep that order stable.
+4. **No validation of our own.** Parsing a skill belongs to FastMCP's `Skill` model
+   ("Skill folder 'x' must match its SKILL.md name 'y'"); we wrap its error as
+   `CatalogError` and add no second opinion. Only rules FastMCP has no opinion on
+   (duplicate names, unknown keys, unknown profile/group references) get our messages.
+5. **`serve` never fetches.** `serve`, `catalog` and `check` read the cache only;
+   `sync` is the only command that writes — it materialises sparse git checkouts under
+   `SKILLSETS_CACHE` and records commits in `skills.lock.toml`. Both MCP surfaces stay
+   complete: everything reachable through the skills extension is reachable through
+   `read_skill`.
+6. **Only `server.py` builds the server.** `catalog.py` and `config.py` may use the
+   FastMCP `Skill` model but must not import the server, so the catalog stays testable
+   without one.
+7. **The CLI surface is a contract.** Commands `serve`, `profiles`, `catalog`,
+   `check`, `sync`, their option spellings, `--config`/`SKILLSETS_CONFIG`,
+   `--cache`/`SKILLSETS_CACHE`, and exit code 1 on any error stay stable unless the
+   change is deliberate. Bare invocation prints help and exits 0 (Cyclopts;
+   `tests/test_cli.py` pins the exit codes).
 8. **100 % coverage is the gate.** `mise test` (= `uv run pytest`) fails below 100 %,
    so every new behaviour needs a test; a focused run needs `--no-cov`.
 9. **Windows fixtures use `newline="\n"`.** CRLF breaks the exact-output asserts.
 10. **`uvx` caches per version.** After editing the package without a version bump,
-    `uv cache clean sdo-skills-mcp` (or `UV_NO_CACHE=1`) — otherwise the run serves
+    `uv cache clean skillsets-mcp` (or `UV_NO_CACHE=1`) — otherwise the run serves
     the stale build.
 11. **Versions come from git tags.** `release.yml` computes Calver `YYYY.MM.N` and tags
     `main`; the version is dynamic (`uv-dynamic-versioning`) and `__about__.py` reads
@@ -143,7 +150,7 @@ Start lean. Add child AGENTS.md entries incrementally when boundaries become dur
 
 No child AGENTS.md files exist yet. Durable boundaries in this project:
 
-- `src/sdo_skills_mcp/` (primary package code)
+- `src/skillsets_mcp/` (primary package code)
 - `tests/` (test suite)
 - `docs/` (documentation)
 - `.config/mise/` (task/tooling configuration)

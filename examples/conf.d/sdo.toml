@@ -1,0 +1,37 @@
+# The SDO writing skillsets: ETSI, 3GPP, ITU-T.
+#
+# Sources are written like `npx skills add` locators: "owner/repo", an optional
+# "/sub/dir" narrowing a container, "@ref" to pin a revision, or a URL; a local
+# directory works too. A table adds `ref` and `optional` (best effort).
+
+[groups.common]
+sources = ["jr2804/sdo-skills/skills/common"]
+
+[groups.etsi]
+sources = ["jr2804/sdo-skills/skills/etsi"]
+
+[groups.etsi-tools]
+# The portal tools live on the ETSI GitLab; optional so the profile still
+# serves without them.
+sources = [{ path = "https://forge.etsi.org/rep/reimes/etsi-portal-tool", optional = true }]
+
+[groups.3gpp]
+sources = ["jr2804/sdo-skills/skills/3gpp"]
+
+[groups.itut]
+sources = ["jr2804/sdo-skills/skills/itut"]
+
+[profiles.etsi]
+title = "ETSI Writer"
+description = "Draft ETSI standards, change requests and meeting reports."
+groups = ["common", "etsi", "etsi-tools"]
+
+[profiles.3gpp]
+title = "3GPP Writer"
+description = "Draft 3GPP specifications and change requests."
+groups = ["common", "3gpp"]
+
+[profiles.itut]
+title = "ITU-T Writer"
+description = "Draft ITU-T contributions and reference material."
+groups = ["common", "itut"]

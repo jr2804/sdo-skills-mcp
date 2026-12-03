@@ -13,13 +13,15 @@ Kept compact — agents hallucinate less when they know where definitions live.
 
 | What                   | Where                                                           | Key names                                       |
 | ---------------------- | --------------------------------------------------------------- | ----------------------------------------------- |
-| Package source root    | `src/sdo_skills_mcp/`  | `__init__.py`, `__about__.py` (version)         |
-| CLI entry points       | `src/sdo_skills_mcp/cli/`            | `app.py` (Cyclopts app), `args.py`, `commands.py` |
-| Catalog loader         | `src/sdo_skills_mcp/catalog.py`                                  | `SKILL_FILE`, `CATALOG_FILE`, `PROFILES_DIR`, `PACKAGE_DIR` |
-| Skill layers           | `src/sdo_skills_mcp/catalog.toml`                                | layer name → list of skill ids                  |
-| Profiles               | `src/sdo_skills_mcp/profiles/*.toml`                              | `id`, `title`, `description`, `include`         |
-| MCP surface            | `src/sdo_skills_mcp/server.py`                                    | `build_server`, `sdo_list_skills`, `sdo_read_skill` |
-| CLI environment        | `src/sdo_skills_mcp/cli/args.py`                                  | `ROOTS_ENV` (`SDO_SKILLS_ROOTS`)                |
+| Package source root    | `src/skillsets_mcp/`  | `__init__.py`, `__about__.py` (version)         |
+| CLI entry points       | `src/skillsets_mcp/cli/`            | `app.py` (Cyclopts app), `args.py`, `commands.py` |
+| Configuration loader   | `src/skillsets_mcp/config.py`                                   | `CONFIG_ENV`, `DEFAULT_CONFIG_DIR`, `load_config`, `get_profile` |
+| Source parsing         | `src/skillsets_mcp/sources.py`                                  | `parse_source`, `GitSource`, `LocalSource`     |
+| Cache and lock         | `src/skillsets_mcp/cache.py`                                    | `CACHE_ENV`, `LOCK_NAME`, `source_dir`, `write_lock` |
+| Git fetch              | `src/skillsets_mcp/sync.py`                                     | `sync_sources`, `materialise`                  |
+| Skill resolution       | `src/skillsets_mcp/catalog.py`                                  | `SKILL_FILE`, `MAX_DEPTH`, `resolve_profile`, `discover_skills` |
+| MCP surface            | `src/skillsets_mcp/server.py`                                   | `build_server`, `list_skills`, `read_skill`    |
+| Reference config       | `examples/conf.d/sdo.toml`                                      | `[groups.*]`, `[profiles.*]`                   |
 | Test suite             | `tests/`                                                        | `test_*.py`, `conftest.py`                      |
 | Project metadata       | `pyproject.toml`                                                | `[project]`, `[tool.pytest.ini_options]`        |
 | Linter/formatter       | `ruff.toml`                                                     | Ruff rule selection, line length                |
@@ -30,21 +32,24 @@ Kept compact — agents hallucinate less when they know where definitions live.
 | Pre-commit config      | `.pre-commit-config.yaml`                                       | Hook list                                       |
 | Dev-feature installers | `.config/mise/data/*.csv` + `scripts/install_dev_features.py`   | `add-skills`, `add-mcp-servers <agent>`         |
 
-## Skill layout (external, not in this repo)
+## Skill sources (external, not in this repo)
 
-- `<root>/<layer>/<skill-id>/SKILL.md` — the skill entry point; the folder name
-  must equal the frontmatter `name:` (FastMCP enforces this).
-- `<root>/<layer>/<skill-id>/references/…` — extra files, addressed relative to the
-  skill root (`references/procedures.md`, not `<skill-id>/references/…`).
+- A source is either a **single skill** (its directory contains `SKILL.md`) or a
+  **container** scanned up to `MAX_DEPTH` (3) levels; a `SKILL.md` stops the descent,
+  so the shallowest skill shadows deeper ones.
+- Sources may be local paths or git repositories (`owner/repo[@ref][/sub/dir]`, full
+  URLs, `git@` scp syntax). Local paths win only through declaration order.
+- Inside a skill, files are addressed relative to the skill root
+  (`references/procedures.md`, not `<skill-id>/references/…`).
 - `Skill.files` values are **bytes** on the client side; the server decodes them with
-  `_as_text` in `src/sdo_skills_mcp/server.py`.
+  `_as_text` in `src/skillsets_mcp/server.py`.
 
 ## Naming conventions
 
-- **Repository name** (`project_slug`): kebab-case (`my-project`)
-- **Python package** (`package_slug`): snake_case (`my_project`)
-- **Layout**: `src/sdo_skills_mcp/`
+- **Repository name** (`project_slug`): kebab-case (`skillsets-mcp`)
+- **Python package** (`package_slug`): snake_case (`skillsets_mcp`)
+- **Layout**: `src/skillsets_mcp/`
 - **Test files**: `test_<module>.py`
-- **Skill ids**: kebab-case (`etsi-governance`), matching the folder name
+- **Skill ids**: kebab-case (`etsi-governance`), matching the folder and frontmatter name
 - **Template files** (in source template): `filename.ext.jinja` — the `.jinja`
   suffix is stripped on generation

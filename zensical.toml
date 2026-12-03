@@ -1,10 +1,10 @@
 [project]
-site_name = "SDO Skills MCP"
-site_description = "Serve the SDO writing skills (ETSI, 3GPP, ITU-T) over the Model Context Protocol."
+site_name = "Skillsets MCP"
+site_description = "Serve named sets of agent skills (skillsets) over the Model Context Protocol."
 site_author = "Jan.Reimes"
-site_url = "https://github.com/jr2804/sdo-skills-mcp"
-repo_url = "https://github.com/jr2804/sdo-skills-mcp"
-repo_name = "sdo-skills-mcp"
+site_url = "https://github.com/jr2804/skillsets-mcp"
+repo_url = "https://github.com/jr2804/skillsets-mcp"
+repo_name = "skillsets-mcp"
 copyright = "Copyright &copy; 2026 Jan.Reimes"
 nav = [
   { "Home" = [
@@ -73,11 +73,11 @@ toggle.name = "Switch to system preference"
 # ----------------------------------------------------------------------------
 [[project.extra.social]]
 icon = "fontawesome/brands/github"
-link = "https://github.com/jr2804/sdo-skills-mcp"
+link = "https://github.com/jr2804/skillsets-mcp"
 
 [[project.extra.social]]
 icon = "fontawesome/brands/python"
-link = "https://pypi.org/project/sdo-skills-mcp/"
+link = "https://pypi.org/project/skillsets-mcp/"
 
 [project.extra.analytics.feedback]
 title = "Was this page helpful?"

@@ -1,7 +1,8 @@
-"""Fixtures: a throwaway skills tree, a catalog and a set of profiles."""
+"""Fixtures and helpers for the skillsets-mcp test suite."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -17,71 +18,68 @@ description: {description}
 Body of {name}.
 """
 
-_test_dir = Path(__file__).parent
 
+@pytest.fixture
+def make_config(tmp_path: Path) -> Callable[..., Path]:
+    """Write a configuration file into a conf.d directory below `tmp_path`."""
 
-@pytest.fixture(scope="session")
-def data_dir() -> Path:
-    """Return the path to the test data directory."""
-    return _test_dir / "data"
+    def make(text: str, name: str = "conf.toml") -> Path:
+        directory = tmp_path / "conf.d"
+        directory.mkdir(exist_ok=True)
+        path = directory / name
+        path.write_text(text, encoding="utf-8", newline="\n")
+        return path
 
-
-@pytest.fixture(scope="session")
-def cache_subdir(request: pytest.FixtureRequest, subdir: str) -> Path:
-    """Return a subdirectory in the pytest cache directory.
-
-    Can be used by other fixtures to easily get a cache directory.
-    """
-    return Path(request.config.cache.mkdir(subdir))
+    return make
 
 
 @pytest.fixture
-def skills_root(tmp_path: Path) -> Path:
-    """A root with three skills, one of them carrying a reference file."""
-    root = tmp_path / "skills"
-    root.mkdir()
-    write_skill(root, "sdo-common", "Common drafting skill.")
-    write_skill(root, "etsi-only", "ETSI skill.", extra={"references/procedures.md": "Procedure text.\n"})
-    write_skill(root, "itut-only", "ITU-T skill.")
-    (root / "not-a-skill").mkdir()
-    (root / "not-a-skill" / "README.md").write_text("no SKILL.md here\n", encoding="utf-8")
-    return root
+def fake_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point `Path.home()` at a temporary directory."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("HOME", str(home))
+    return home
 
 
-def write_skill(root: Path, name: str, description: str = "A test skill.", *, extra: dict[str, str] | None = None) -> Path:
-    """Write one skill directory and return it."""
-    skill_dir = root / name
-    skill_dir.mkdir(parents=True, exist_ok=True)
-    (skill_dir / "SKILL.md").write_text(SKILL_TEXT.format(name=name, description=description), encoding="utf-8", newline="\n")
-    for relative, text in (extra or {}).items():
-        target = skill_dir / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8", newline="\n")
-    return skill_dir
+def local_config(skills_root: Path, *, profile: str = "test", extra: str = "") -> str:
+    """A minimal configuration pointing at one local root."""
+    return f"""
+[groups.all]
+sources = ["{skills_root.as_posix()}"]
 
-
-@pytest.fixture
-def catalog_file(tmp_path: Path) -> Path:
-    """A layer map over the fixture skills."""
-    path = tmp_path / "catalog.toml"
-    path.write_text(
-        '[layers.common]\nskills = ["sdo-common"]\n\n[layers.etsi]\nskills = ["etsi-only"]\n\n[layers.itut]\nskills = ["itut-only"]\n',
-        encoding="utf-8",
-    )
-    return path
+[profiles.{profile}]
+title = "Test Writer"
+description = "A test profile."
+groups = ["all"]
+{extra}
+"""
 
 
 @pytest.fixture
-def profiles_dir(tmp_path: Path) -> Path:
-    """Two profiles over the fixture layers."""
-    path = tmp_path / "profiles"
-    path.mkdir()
-    (path / "etsi.toml").write_text(
-        'id = "etsi"\ntitle = "ETSI Writer"\ndescription = "ETSI."\ninclude = ["common", "etsi"]\n',
-        encoding="utf-8",
-    )
-    (path / "itut.toml").write_text(
-        'id = "itut"\ntitle = "ITU-T Writer"\ndescription = "ITU-T."\ninclude = ["common", "itut"]\n',
-        encoding="utf-8",
-    )
-    return path
+def skills_root(make_skill: Callable[..., Path]) -> Path:
+    """A source root with three skills and one non-skill folder."""
+    make_skill("common/sdo-common")
+    make_skill("etsi/etsi-only", files={"references/procedures.md": "Procedure text.\n"})
+    make_skill("itut/itut-only")
+    (make_skill("common/sdo-common").parent / "not-a-skill").mkdir()
+    return make_skill("common/sdo-common").parents[1]
+
+
+@pytest.fixture
+def make_skill(tmp_path: Path) -> Callable[..., Path]:
+    """Write a valid skill folder below `tmp_path` and return its path."""
+
+    def make(relative: str, description: str = "A test skill.", *, files: dict[str, str] | None = None) -> Path:
+        folder = tmp_path / relative
+        folder.mkdir(parents=True, exist_ok=True)
+        name = folder.name
+        (folder / "SKILL.md").write_text(SKILL_TEXT.format(name=name, description=description), encoding="utf-8", newline="\n")
+        for extra_name, text in (files or {}).items():
+            target = folder / extra_name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8", newline="\n")
+        return folder
+
+    return make

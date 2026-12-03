@@ -1,7 +1,7 @@
 [project]
-name = "sdo-skills-mcp"
+name = "skillsets-mcp"
 dynamic = ["version"]
-description = "Serve the SDO writing skills (ETSI, 3GPP, ITU-T) over the Model Context Protocol."
+description = "Serve named sets of agent skills (skillsets) over the Model Context Protocol."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.14"
@@ -31,11 +31,10 @@ dev = [
 ]
 
 [project.scripts]
-sdo-skills-mcp = "sdo_skills_mcp.cli.app:main"
+skillsets-mcp = "skillsets_mcp.cli.app:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/sdo_skills_mcp"]
-artifacts = ["src/sdo_skills_mcp/profiles/*.toml"]
+packages = ["src/skillsets_mcp"]
 
 [build-system]
 requires = ["hatchling", "uv-dynamic-versioning"]
@@ -53,10 +52,10 @@ pythonpath = ["src", "tests"]
 cache_dir = "tests/test-cache"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "-v --tb=short --cov=sdo_skills_mcp --cov-report=term-missing --cov-report=html --cov-report=xml"
+addopts = "-v --tb=short --cov=skillsets_mcp --cov-report=term-missing --cov-report=html --cov-report=xml"
 
 [tool.coverage.run]
-source = ["sdo_skills_mcp"]
+source = ["skillsets_mcp"]
 
 [tool.coverage.report]
 fail_under = 100

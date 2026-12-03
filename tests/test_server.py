@@ -1,90 +1,95 @@
-"""The MCP surface: the skills extension and the compatibility tools."""
+"""Tests for the MCP server surface."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from fastmcp import Client, FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.skills import SkillsClientExtension
+from fastmcp.skills.models import GetSkillParams, GetSkillRequest, GetSkillResult, ListSkillsParams, ListSkillsRequest, ListSkillsResult
 
-from sdo_skills_mcp.catalog import Profile, discover_skills, load_layers, load_profile, select_skills
-from sdo_skills_mcp.server import _as_text, build_server
+from skillsets_mcp.catalog import discover_skills
+from skillsets_mcp.config import Profile
+from skillsets_mcp.server import _as_text, build_server
 
-
-def test_server_names_the_profile(profile: Profile) -> None:
-    server = build_server(profile, [])
-
-    assert server.name == "SDO Skills (etsi)"
-    assert profile.title in (server.instructions or "")
+WRITE = Callable[..., Path]
 
 
-async def test_skills_extension_lists_the_profile_only(server: FastMCP) -> None:
+def test_name_and_instructions(server: FastMCP) -> None:
+    assert server.name == "skillsets (test)"
+    instructions = server.instructions or ""
+    assert "Test Writer" in instructions
+    assert "A test profile." in instructions
+    assert "2 skill(s)" in instructions
+
+
+async def test_tools(server: FastMCP) -> None:
+    async with Client(server) as client:
+        tools = await client.list_tools()
+
+    assert {tool.name for tool in tools} == {"list_skills", "read_skill"}
+
+
+async def test_extension_lists_skills(server: FastMCP) -> None:
     async with Client(server, extensions=[SkillsClientExtension()]) as client:
-        skills = await client.list_skills()
+        result = await client.session.send_request(ListSkillsRequest(params=ListSkillsParams()), ListSkillsResult)
 
-    assert sorted(skill.uri for skill in skills) == ["skill://etsi-only/SKILL.md", "skill://sdo-common/SKILL.md"]
-    by_uri = {skill.uri: skill for skill in skills}
-    assert by_uri["skill://sdo-common/SKILL.md"].frontmatter.description == "Common drafting skill."
+    assert [str(skill.uri) for skill in result.skills] == ["skill://etsi-only/SKILL.md", "skill://sdo-common/SKILL.md"]
 
 
-async def test_skills_extension_reads_files(server: FastMCP) -> None:
+async def test_extension_reads_a_skill(server: FastMCP) -> None:
     async with Client(server, extensions=[SkillsClientExtension()]) as client:
-        skill = await client.read_skill("skill://etsi-only/SKILL.md")
+        result = await client.session.send_request(GetSkillRequest(params=GetSkillParams(uri="skill://sdo-common/SKILL.md")), GetSkillResult)
+        contents = await client.read_resource("skill://sdo-common/SKILL.md")
 
-    assert skill.name == "etsi-only"
-    assert "Procedure text." in skill.files["references/procedures.md"].decode("utf-8")
+    assert result.skill.frontmatter.name == "sdo-common"
+    assert {str(resource.uri) for resource in result.skill.resources} == {
+        "skill://sdo-common/SKILL.md",
+        "skill://sdo-common/references/procedures.md",
+    }
+    assert contents[0].text.startswith("---")
 
 
-async def test_list_tool_describes_every_skill(server: FastMCP) -> None:
+async def test_list_skills_tool(server: FastMCP) -> None:
     async with Client(server) as client:
-        result = await client.call_tool("sdo_list_skills", {})
+        result = await client.call_tool("list_skills")
 
-    assert result.data == [
-        {"name": "sdo-common", "description": "Common drafting skill."},
-        {"name": "etsi-only", "description": "ETSI skill."},
-    ]
+    assert [item["name"] for item in result.data] == ["etsi-only", "sdo-common"]
+    assert result.data[0]["description"] == "ETSI rules."
 
 
-async def test_read_tool_returns_the_instructions_by_default(server: FastMCP) -> None:
+async def test_read_skill_default_and_reference(server: FastMCP) -> None:
     async with Client(server) as client:
-        result = await client.call_tool("sdo_read_skill", {"name": "etsi-only"})
+        default = await client.call_tool("read_skill", {"name": "sdo-common"})
+        reference = await client.call_tool("read_skill", {"name": "sdo-common", "path": "references/procedures.md"})
 
-    assert "# etsi-only" in result.data
-    assert "Body of etsi-only." in result.data
+    assert "name: sdo-common" in default.content[0].text
+    assert reference.content[0].text == "Procedure text.\n"
 
 
-async def test_read_tool_returns_a_reference_file(server: FastMCP) -> None:
+async def test_read_skill_unknown_name(server: FastMCP) -> None:
     async with Client(server) as client:
-        result = await client.call_tool("sdo_read_skill", {"name": "etsi-only", "path": "references/procedures.md"})
+        with pytest.raises(ToolError, match="unknown skill 'nope' — call list_skills"):
+            await client.call_tool("read_skill", {"name": "nope"})
 
-    assert result.data == "Procedure text.\n"
 
-
-async def test_read_tool_rejects_an_unknown_skill(server: FastMCP) -> None:
+async def test_read_skill_unknown_path(server: FastMCP) -> None:
     async with Client(server) as client:
-        with pytest.raises(ToolError, match="unknown skill 'itut-only'"):
-            await client.call_tool("sdo_read_skill", {"name": "itut-only"})
-
-
-async def test_read_tool_rejects_an_unknown_path(server: FastMCP) -> None:
-    async with Client(server) as client:
-        with pytest.raises(ToolError, match="has no file 'nope.md'"):
-            await client.call_tool("sdo_read_skill", {"name": "etsi-only", "path": "nope.md"})
+        with pytest.raises(ToolError, match="has no file 'missing.md'"):
+            await client.call_tool("read_skill", {"name": "sdo-common", "path": "missing.md"})
 
 
 @pytest.fixture
-def server(skills_root: Path, catalog_file: Path, profile: Profile) -> FastMCP:
-    skills = select_skills(discover_skills([skills_root]), load_layers(catalog_file), profile)
-    return build_server(profile, skills)
+def server(make_skill: WRITE) -> FastMCP:
+    root = make_skill("sdo-common", description="Common rules.", files={"references/procedures.md": "Procedure text.\n"})
+    make_skill("etsi-only", description="ETSI rules.")
+    profile = Profile(id="test", title="Test Writer", description="A test profile.", groups=("g",))
+    return build_server(profile, discover_skills(root.parent))
 
 
-@pytest.fixture
-def profile(profiles_dir: Path) -> Profile:
-    return load_profile("etsi", profiles_dir)
-
-
-def test_as_text_decodes_bytes() -> None:
-    assert _as_text(b"text") == "text"
+def test_as_text() -> None:
     assert _as_text("text") == "text"
+    assert _as_text(b"bytes") == "bytes"
