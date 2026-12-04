@@ -164,10 +164,10 @@ skillsets-mcp --install-completion
 
 ```bash
 mise dev        # uv sync -U --dev --all-extras --all-groups
-mise test       # uv run pytest --cov=skillsets_mcp   (100 % coverage gate)
+mise test       # uv run pytest (both packages, 100 % coverage gate)
 mise lint       # ruff check --fix --unsafe-fixes
-mise typecheck  # ty check src/ tests/   (in neither `mise all` nor CI)
-mise spell      # codespell src/ tests/
+mise typecheck  # ty check src/ tests/ packages/   (in neither `mise all` nor CI)
+mise spell      # codespell src/ tests/ packages/
 mise format     # pyreorder + ruff format + ruff import sort
 mise all        # test + lint + spell + format + format-md + docs
 ```
@@ -201,9 +201,12 @@ skillsets-mcp/
 ├── .agents/                    # DOX state files (onboarding, policies, history)
 ├── docs/                       # Zensical documentation
 ├── examples/                   # reference skillsets (etsi, 3gpp, itut)
+├── packages/config-hierarchy/  # generic TOML discovery/merge/overlay
+│   ├── src/config_hierarchy/
+│   └── tests/
 ├── src/skillsets_mcp/
 │   ├── __about__.py            # version metadata
-│   ├── config.py               # hierarchy discovery and merging
+│   ├── config.py               # groups + skillset interpretation
 │   ├── sources.py              # source syntax -> local/git sources
 │   ├── cache.py                # cache layout and skills.lock.toml
 │   ├── sync.py                 # sparse git checkouts
@@ -217,6 +220,12 @@ skillsets-mcp/
 ├── ty.toml                     # Type checker config
 └── README.md
 ```
+
+The workspace member `packages/config-hierarchy` owns the generic mechanics —
+discovering the mise-style hierarchy, expanding `--config` paths, merging tables and
+reporting duplicates/overrides. It has no FastMCP or `skillsets_mcp` imports, so it can
+be published on its own; `src/skillsets_mcp/config.py` only interprets `[groups]` and
+`[skillset]`.
 
 ## Tech Stack
 

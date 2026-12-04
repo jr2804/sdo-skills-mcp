@@ -41,7 +41,8 @@ uv run skillsets-mcp check --config examples/etsi.toml  # validate every group
 | `.agents/FILES.md` | Source-of-truth locations for this package |
 | `.agents/HISTORY.md` | Past decisions and rationale |
 | `examples/etsi.toml` | Reference groups and skillset |
-| `src/skillsets_mcp/config.py` | Config discovery, schema and validation |
+| `packages/config-hierarchy/src/config_hierarchy/` | Generic discovery/merge/overlay (publishable) |
+| `src/skillsets_mcp/config.py` | Groups/skillset interpretation over `config_hierarchy` |
 | `src/skillsets_mcp/sources.py` | Source syntax |
 | `pyproject.toml` | Dependencies, pytest config, build backend |
 | `.copier-answers.yml` | Template answers (regenerated on `copier update`) |
@@ -49,6 +50,7 @@ uv run skillsets-mcp check --config examples/etsi.toml  # validate every group
 ## Layout
 
 - **`src/skillsets_mcp/`** — primary package source (src layout)
+- **`packages/config-hierarchy/`** — generic, publishable config discovery/merge/overlay
 - **`src/skillsets_mcp/cli/`** — Cyclopts CLI (`app.py`, `args.py`, `commands.py`)
 - **`examples/`** — reference skillsets (`etsi.toml`, `3gpp.toml`, `itut.toml`)
 - **`tests/`** — pytest suite (100% coverage gate)

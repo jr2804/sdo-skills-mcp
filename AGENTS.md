@@ -117,9 +117,9 @@ _Always-injected_ — keep minimal. Everything else → `.agents/` files.
    `SKILLSETS_CACHE` and records commits in `skills.lock.toml`. Both MCP surfaces stay
    complete: everything reachable through the skills extension is reachable through
    `read_skill`.
-6. **Only `server.py` builds the server.** `catalog.py` and `config.py` may use the
-   FastMCP `Skill` model but must not import the server, so the catalog stays testable
-   without one.
+6. **Only `server.py` builds the server.** `catalog.py` may use the FastMCP `Skill`
+   model but must not import the server, so the catalog stays testable without one;
+   `config.py` is plain policy and imports neither.
 7. **The CLI surface is a contract.** Commands `serve`, `catalog`, `check`,
    `sync`, their option spellings, the discovery order above, `--config`/
    `SKILLSETS_CONFIG`, `--cache`/`SKILLSETS_CACHE`, and exit code 1 on any error stay
@@ -146,6 +146,11 @@ _Always-injected_ — keep minimal. Everything else → `.agents/` files.
     `copier update` will conflict on the workflow files and the local pins win.
     `astral-sh/setup-uv` stays at `@v7`: it has no `v8`+ major tag, and `v7` already
     runs on Node 24.
+15. **Config discovery is a workspace package.** `packages/config-hierarchy`
+    (`config-hierarchy`) owns hierarchy discovery, `--config` expansion and table
+    merging/overlay; keep it free of FastMCP and `skillsets_mcp` imports so it can be
+    published separately. `src/skillsets_mcp/config.py` only interprets `[groups]`
+    and `[skillset]`.
 
 ## Child DOX Index
 
