@@ -13,15 +13,16 @@ without copying them into every project.
 <!-- markdownlint-enable MD033 -->
 
 A configuration file declares **groups** — named lists of git or local skill sources —
-and **profiles** that compose those groups. One process serves one profile. The server
-exposes the skills through the MCP Skills extension (`skills/list`, `skills/get`,
-`skill://<name>/SKILL.md` resources) and, for hosts that do not speak that extension
-yet, through two plain tools: `list_skills` and `read_skill`.
+and a **skillset** that selects groups from the merged pool. One process serves the
+skillset of the configuration it finds. The server exposes the skills through the MCP
+Skills extension (`skills/list`, `skills/get`, `skill://<name>/SKILL.md` resources) and,
+for hosts that do not speak that extension yet, through two plain tools: `list_skills`
+and `read_skill`.
 
 Skill content is not in this repository. Any agent-skills repository works;
 [jr2804/sdo-skills](https://github.com/jr2804/sdo-skills) — the ETSI, 3GPP and ITU-T
 writing skills — is the reference one, configured in
-[`examples/conf.d/sdo.toml`](examples/conf.d/sdo.toml).
+[`examples/`](examples).
 
 ---
 
@@ -36,7 +37,7 @@ mise dev
 
 ## Configure
 
-Configuration lives in one or more TOML files:
+Configuration is TOML. Groups and the skillset may live in one file:
 
 ```toml
 [groups.common]
@@ -48,7 +49,8 @@ sources = ["jr2804/sdo-skills/skills/etsi"]
 [groups.etsi-tools]
 sources = [{ path = "https://forge.etsi.org/rep/reimes/etsi-portal-tool", optional = true }]
 
-[profiles.etsi]
+[skillset]
+name = "etsi"
 title = "ETSI Writer"
 description = "The ETSI standards-writing skills plus the ETSI tooling."
 groups = ["common", "etsi", "etsi-tools"]
@@ -63,12 +65,31 @@ A source is one of:
 
 If the path itself contains a `SKILL.md`, it is one skill; otherwise the directory is a
 container scanned up to three levels deep, and the shallowest `SKILL.md` shadows deeper
-ones — the same convention as `npx skills add`. Within a profile, the first declared
-source of a skill name wins. A source marked `optional = true` is skipped (with a
-warning) when it cannot be found or synced; every other source is strict.
+ones — the same convention as `npx skills add`. A skill name must be unique across the
+selected groups: a duplicate is an error naming both sources. A source marked
+`optional = true` is skipped (with a warning) when it cannot be found or synced; every
+other source is strict.
 
-Files are found from `--config` (repeatable), then `SKILLSETS_CONFIG`, then
-`~/.config/skillsets-mcp/conf.d/*.toml`.
+### Configuration hierarchy
+
+Like [mise](https://mise.jdx.dev/configuration.html#configuration-hierarchy), the
+configuration is discovered — closest first — and every file that exists is merged:
+
+1. `./skillsets.local.toml` (gitignored by convention)
+2. `./.skillsets.toml`
+3. `./.config/skillsets/config.toml`
+4. `./.config/skillsets/conf.d/*.toml`
+5. `~/.config/skillsets/config.toml`
+6. `~/.config/skillsets/conf.d/*.toml`
+
+Groups from every file join one pool; defining the same group twice is an error. When
+several files define `[skillset]`, the closest one wins and `check` lists the
+overridden ones. `groups` may be omitted, in which case the skillset uses every group;
+`name` defaults to the file stem, `title` to the name.
+
+`--config` (repeatable) or `SKILLSETS_CONFIG` replaces discovery with the given files
+or directories; a directory expands to its `config.toml`, every sibling `*.toml` and
+`conf.d/*.toml`.
 
 ## Sync, then serve
 
@@ -76,22 +97,22 @@ Git sources are cloned on demand, never on startup:
 
 ```bash
 uvx --from git+https://github.com/jr2804/skillsets-mcp skillsets-mcp sync
-uvx --from git+https://github.com/jr2804/skillsets-mcp skillsets-mcp serve --profile etsi
+uvx --from git+https://github.com/jr2804/skillsets-mcp skillsets-mcp serve
 ```
 
 `sync` materialises one sparse, blob-less checkout per repository (and ref) under the
-cache — `--cache`, `SKILLSETS_CACHE`, or `~/.cache/skillsets-mcp` — and records the
+cache — `--cache`, `SKILLSETS_CACHE`, or `~/.cache/skillsets` — and records the
 resolved commits in `skills.lock.toml` beside it. `serve`, `catalog` and `check` only
 read that cache, so they are safe to run offline; an unsynced repository makes them
 fail with an instruction to run `sync`. Local sources need no sync at all.
 
-With `examples/conf.d/sdo.toml` the profiles resolve to:
+The reference configurations in `examples/` resolve to:
 
-| Profile | Skills | Content                                            |
-| ------- | ------ | -------------------------------------------------- |
-| `etsi`  | 11     | common + ETSI groups + the ETSI portal tooling     |
-| `3gpp`  | 13     | common + the 3GPP group                            |
-| `itut`  | 7      | common + the ITU-T group                           |
+| Configuration      | Skills | Content                                        |
+| ------------------ | ------ | ---------------------------------------------- |
+| `examples/etsi.toml` | 11   | common + ETSI groups + the ETSI portal tooling |
+| `examples/3gpp.toml` | 13   | common + the 3GPP group                        |
+| `examples/itut.toml` | 7    | common + the ITU-T group                       |
 
 (the ETSI tooling lives in an ETSI-internal GitLab repository, so that source is
 `optional` and quietly skipped elsewhere.)
@@ -104,33 +125,34 @@ extension expose the same skills natively when `experimental.mcp_skills` is on:
 ```jsonc
 {
   "mcp": {
-    "skillsets": {
+    "skillsets-etsi": {
       "type": "local",
       "command": ["uvx", "--from", "git+https://github.com/jr2804/skillsets-mcp", "skillsets-mcp",
-                  "serve", "--profile", "etsi"],
+                  "serve", "--config", "path/to/etsi.toml"],
       "enabled": true
     }
   }
 }
 ```
 
-Claude Code (`.mcp.json`) takes the same `command` array under `mcpServers`. A host that
-implements the skills extension sees the skills natively (Claude Code 2.1.332+ in
-beta); otherwise the two tools carry the same content, one file at a time.
+To serve several skillsets side by side, register one server per skillset, each with
+its own `--config`. Claude Code (`.mcp.json`) takes the same `command` array under
+`mcpServers`. A host that implements the skills extension sees the skills natively
+(Claude Code 2.1.332+ in beta); otherwise the two tools carry the same content, one
+file at a time.
 
 ## Commands
 
-| Command                       | Does                                                   |
-| ----------------------------- | ------------------------------------------------------ |
-| `serve --profile <id>`        | Serve a profile over stdio (default) or `--transport http` |
-| `profiles`                    | List the profiles with their titles                     |
-| `catalog --profile <id>`      | List the skills a profile resolves to, in order         |
-| `check`                       | Validate every group and report what each profile resolves |
-| `sync [--profile <id>]`       | Fetch the git sources and write the lock file           |
+| Command                      | Does                                                       |
+| ---------------------------- | ---------------------------------------------------------- |
+| `serve`                      | Serve the configured skillset over stdio (default) or `--transport http` |
+| `catalog`                    | List the skills the configured skillset resolves to, in order |
+| `check`                      | Validate every group and report what the skillset resolves |
+| `sync`                       | Fetch the git sources and write the lock file              |
 
 `check` is the gate to run before serving: it reports missing strict sources, skipped
-optional ones, invalid skills, duplicate names, shadowed skills and profiles that
-resolve to zero skills — and exits 1 when anything is wrong.
+optional ones, invalid skills, duplicate names, groups that fail, overridden skillsets
+and skillsets that resolve to zero skills — and exits 1 when anything is wrong.
 
 Shell completion (after the command is on your `PATH`):
 
@@ -178,14 +200,14 @@ skillsets-mcp/
 ├── .github/workflows/          # CI + release workflows
 ├── .agents/                    # DOX state files (onboarding, policies, history)
 ├── docs/                       # Zensical documentation
-├── examples/conf.d/sdo.toml    # reference groups and profiles
+├── examples/                   # reference skillsets (etsi, 3gpp, itut)
 ├── src/skillsets_mcp/
 │   ├── __about__.py            # version metadata
-│   ├── config.py               # conf.d loading and validation
+│   ├── config.py               # hierarchy discovery and merging
 │   ├── sources.py              # source syntax -> local/git sources
 │   ├── cache.py                # cache layout and skills.lock.toml
 │   ├── sync.py                 # sparse git checkouts
-│   ├── catalog.py              # discovery, shadowing, profile composition
+│   ├── catalog.py              # discovery, shadowing, skill resolution
 │   ├── server.py               # FastMCP server, extension + tools
 │   └── cli/                    # Cyclopts CLI (app, args, commands)
 ├── tests/                      # Test suite

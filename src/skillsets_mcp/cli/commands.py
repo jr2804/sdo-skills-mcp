@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Sequence
+from pathlib import Path
+
+from fastmcp.skills import Skill
 
 from skillsets_mcp.cache import resolve_cache
-from skillsets_mcp.catalog import Shadowed, SourceReport, compose, merge_reports, resolve_group, resolve_profile
+from skillsets_mcp.catalog import SourceReport, merge_reports, resolve_group, resolve_skillset
 from skillsets_mcp.cli import args
-from skillsets_mcp.config import config_paths, get_profile, load_config
+from skillsets_mcp.config import Config, Skillset, config_paths, load_config
 from skillsets_mcp.errors import SkillsetsError
 from skillsets_mcp.server import build_server
 from skillsets_mcp.sync import sync_sources
@@ -16,22 +19,21 @@ from skillsets_mcp.sync import sync_sources
 
 def serve(
     *,
-    profile: args.Profile,
     config: args.ConfigOption = None,
     cache: args.CacheOption = None,
     transport: args.Transport = "stdio",
     host: args.Host = "127.0.0.1",
     port: args.Port = 8000,
 ) -> None:
-    """Serve one profile over stdio or http."""
+    """Serve the configured skillset over stdio or http."""
     try:
         loaded = load_config(config_paths(config))
-        resolution = resolve_profile(loaded, profile, resolve_cache(cache))
+        resolution = resolve_skillset(loaded, resolve_cache(cache))
     except SkillsetsError as exc:
         raise _fail(exc) from exc
     _report_skipped(resolution.sources)
-    mcp = build_server(resolution.profile, resolution.skills)
-    print(f"serving {len(resolution.skills)} skills for profile {resolution.profile.id} over {transport}", file=sys.stderr)
+    mcp = build_server(resolution.skillset, resolution.skills)
+    print(f"serving {len(resolution.skills)} skills for skillset {resolution.skillset.name} over {transport}", file=sys.stderr)
     if transport == "stdio":
         mcp.run(transport="stdio")
     else:
@@ -40,33 +42,46 @@ def serve(
 
 def catalog(
     *,
-    profile: args.Profile,
     config: args.ConfigOption = None,
     cache: args.CacheOption = None,
 ) -> None:
-    """List the skills a profile serves."""
+    """List the skills the configured skillset serves."""
     try:
         loaded = load_config(config_paths(config))
-        resolution = resolve_profile(loaded, profile, resolve_cache(cache))
+        resolution = resolve_skillset(loaded, resolve_cache(cache))
     except SkillsetsError as exc:
         raise _fail(exc) from exc
     _report_skipped(resolution.sources)
-    print(f"profile {resolution.profile.id} — {len(resolution.skills)} skills")
+    print(f"skillset {resolution.skillset.name} — {len(resolution.skills)} skills")
     for skill in resolution.skills:
         first_line = skill.description.splitlines()[0] if skill.description else "(no description)"
         print(f"  {skill.name:32} {first_line[:96]}")
 
 
 def check(*, config: args.ConfigOption = None, cache: args.CacheOption = None) -> None:
-    """Resolve every group and profile, reporting drift from the configuration."""
+    """Resolve every group and the configured skillset, reporting drift."""
     try:
         loaded = load_config(config_paths(config))
         cache_root = resolve_cache(cache)
     except SkillsetsError as exc:
         raise _fail(exc) from exc
     problems: list[str] = []
-    print(f"{len(loaded.groups)} group(s), {len(loaded.profiles)} profile(s) from {len(loaded.files)} file(s)")
+    print(f"{len(loaded.groups)} group(s), {len(loaded.skillsets)} skillset(s) from {len(loaded.files)} file(s)")
+    active = loaded.skillset
+    print(f"skillset {active.name} (from {active.path})")
+    for other in loaded.skillsets[1:]:
+        print(f"  overridden skillset {other.name} (from {other.path})")
+    reports, clean, failed = _check_groups(loaded, cache_root, problems)
+    _check_active(active, loaded, reports=reports, clean=clean, failed=failed, problems=problems)
+    if problems:
+        for problem in problems:
+            print(f"error: {problem}", file=sys.stderr)
+        raise SystemExit(1)
+
+
+def _check_groups(loaded: Config, cache_root: Path, problems: list[str]) -> tuple[dict[str, list[SourceReport]], set[str], set[str]]:
     reports: dict[str, list[SourceReport]] = {}
+    clean: set[str] = set()
     failed: set[str] = set()
     for name in sorted(loaded.groups):
         group = loaded.groups[name]
@@ -77,49 +92,65 @@ def check(*, config: args.ConfigOption = None, cache: args.CacheOption = None) -
             failed.add(name)
             continue
         reports[name] = group_reports
-        merged, shadowed = merge_reports(group_reports)
-        print(f"group {name} — {len(merged)} skills from {len(group.sources)} source(s)")
-        for report in group_reports:
-            if report.skipped is not None:
-                print(f"  skipped optional {report.source.locator}: {report.skipped}", file=sys.stderr)
-            else:
-                print(f"  {report.source.locator}: {len(report.skills)} skills")
-        for skill_name in merged:
-            print(f"    {skill_name}")
-        _report_shadowed(shadowed)
-    for name in sorted(loaded.profiles):
-        profile = loaded.profiles[name]
-        broken = [group for group in profile.groups if group in failed]
-        if broken:
-            problems.append(f"profile {name!r} cannot be resolved: its group(s) {', '.join(broken)} failed")
-            continue
+        merged: dict[str, Skill] | None = None
         try:
-            skills, shadowed = compose(profile, [report for group in profile.groups for report in reports[group]])
+            merged = merge_reports(group_reports)
         except SkillsetsError as exc:
             problems.append(str(exc))
-            continue
-        print(f"profile {name} — {len(skills)} skills")
-        _report_shadowed(shadowed)
-    if problems:
-        for problem in problems:
-            print(f"error: {problem}", file=sys.stderr)
-        raise SystemExit(1)
+            print(f"group {name} — {len(group.sources)} source(s)")
+        else:
+            clean.add(name)
+            print(f"group {name} — {len(merged)} skills from {len(group.sources)} source(s)")
+        _report_sources(group_reports)
+        if merged is not None:
+            for skill_name in merged:
+                print(f"    {skill_name}")
+    return reports, clean, failed
 
 
-def sync(
+def _report_sources(reports: list[SourceReport]) -> None:
+    for report in reports:
+        if report.skipped is not None:
+            print(f"  skipped optional {report.source.locator}: {report.skipped}", file=sys.stderr)
+        else:
+            print(f"  {report.source.locator}: {len(report.skills)} skills")
+
+
+def _check_active(
+    active: Skillset,
+    loaded: Config,
     *,
-    profile: args.OptionalProfile = None,
-    config: args.ConfigOption = None,
-    cache: args.CacheOption = None,
+    reports: dict[str, list[SourceReport]],
+    clean: set[str],
+    failed: set[str],
+    problems: list[str],
 ) -> None:
-    """Clone or update the git sources used by the profiles."""
+    selected = active.groups if active.groups is not None else tuple(loaded.groups)
+    broken = [name for name in selected if name in failed]
+    if broken:
+        problems.append(f"skillset {active.name!r} cannot be resolved: its group(s) {', '.join(broken)} failed")
+        return
+    if not all(name in clean for name in selected):
+        return
+    try:
+        skills = merge_reports([report for name in selected for report in reports[name]])
+    except SkillsetsError as exc:
+        problems.append(str(exc))
+    else:
+        if not skills:
+            problems.append(f"skillset {active.name!r} resolved to 0 skills")
+        else:
+            print(f"skillset {active.name} — {len(skills)} skills")
+
+
+def sync(*, config: args.ConfigOption = None, cache: args.CacheOption = None) -> None:
+    """Clone or update every git source of the configuration."""
     try:
         loaded = load_config(config_paths(config))
-        chosen = [get_profile(loaded, profile)] if profile else [loaded.profiles[name] for name in sorted(loaded.profiles)]
         cache_root = resolve_cache(cache)
     except SkillsetsError as exc:
         raise _fail(exc) from exc
-    sources = (source for chosen_profile in chosen for group in chosen_profile.groups for source in loaded.groups[group].sources)
+    sources = (source for group in loaded.groups.values() for source in group.sources)
     try:
         result = sync_sources(sources, cache_root)
     except SkillsetsError as exc:
@@ -134,26 +165,10 @@ def sync(
         print("nothing to sync — only local sources")
 
 
-def profiles(*, config: args.ConfigOption = None) -> None:
-    """List the profiles."""
-    try:
-        loaded = load_config(config_paths(config))
-    except SkillsetsError as exc:
-        raise _fail(exc) from exc
-    for profile_id in sorted(loaded.profiles):
-        profile = loaded.profiles[profile_id]
-        print(f"{profile.id:10} {profile.title:20} {profile.description}")
-
-
 def _report_skipped(reports: Sequence[SourceReport]) -> None:
     for report in reports:
         if report.skipped is not None:
             print(f"skipped optional {report.source.locator}: {report.skipped}", file=sys.stderr)
-
-
-def _report_shadowed(shadowed: Sequence[Shadowed]) -> None:
-    for shadow in shadowed:
-        print(f"  shadowed: {shadow.name} (kept {shadow.kept}, dropped {shadow.dropped})")
 
 
 def _fail(exc: Exception) -> SystemExit:

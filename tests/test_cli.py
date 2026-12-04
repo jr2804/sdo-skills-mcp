@@ -1,291 +1,300 @@
-"""The command line: serve, profiles, catalog, check and sync."""
+"""Tests for the command line interface."""
 
 from __future__ import annotations
 
 import runpy
+import sys
+from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Any
 
 import pytest
 
-from skillsets_mcp.cli import app as cli_app
 from skillsets_mcp.cli import commands
-from skillsets_mcp.config import CONFIG_ENV
+from skillsets_mcp.cli.app import app, main
 from skillsets_mcp.errors import SyncError
+from skillsets_mcp.sources import SkillSource
 from skillsets_mcp.sync import SyncResult
 
-
-def test_profiles_lists_every_profile(make_config: Any, skills_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    text = f"""
-[groups.all]
-sources = ["{skills_root.as_posix()}"]
-
-[profiles.beta]
-title = "Beta Writer"
-description = "Second."
-groups = ["all"]
-
-[profiles.alpha]
-title = "Alpha Writer"
-description = "First."
-groups = ["all"]
-"""
-    path = make_config(text)
-
-    run(["profiles", "--config", str(path)])
-
-    lines = capsys.readouterr().out.splitlines()
-    assert [line.split()[0] for line in lines] == ["alpha", "beta"]
-    assert "Alpha Writer" in lines[0]
+WRITE = Callable[..., Path]
 
 
-def test_profiles_reports_a_missing_configuration(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run_fail(["profiles", "--config", str(tmp_path / "absent.toml")])
+class Recorder:
+    """Stand-in for the FastMCP server, recording how it was asked to run."""
 
+    def __init__(self) -> None:
+        self.calls: list[dict[str, object]] = []
+
+    def run(self, **kwargs: object) -> None:
+        self.calls.append(kwargs)
+
+
+def test_catalog(tmp_path: Path, skills_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = write(tmp_path / "conf.toml", config_text(skills_root))
+    run("catalog", "--config", str(path))
+    out = capsys.readouterr().out
+    assert "skillset test — 3 skills" in out
+    assert "etsi-only" in out
+    assert "sdo-common" in out
+
+
+def test_catalog_rejects_a_missing_configuration(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run_fail("catalog", "--config", str(tmp_path / "absent.toml"))
     assert "error: config path does not exist" in capsys.readouterr().err
 
 
-def test_config_from_environment(monkeypatch: pytest.MonkeyPatch, make_config: Any, skills_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    monkeypatch.setenv(CONFIG_ENV, str(make_config(config_text(skills_root))))
+def test_configuration_from_the_environment(tmp_path: Path, skills_root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    path = write(tmp_path / "conf.toml", config_text(skills_root))
+    monkeypatch.setenv("SKILLSETS_CONFIG", str(path))
+    run("catalog")
+    assert "skillset test — 3 skills" in capsys.readouterr().out
 
-    run(["profiles"])
 
-    assert "Test Writer" in capsys.readouterr().out
+def test_catalog_uses_the_configuration_discovered_from_the_working_directory(
+    tmp_path: Path, skills_root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    write(project / "skillsets.local.toml", config_text(skills_root))
+    monkeypatch.chdir(project)
+    run("catalog")
+    assert "skillset test — 3 skills" in capsys.readouterr().out
 
 
-def test_catalog_lists_the_served_skills(make_config: Any, skills_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run(["catalog", "--profile", "test", "--config", str(make_config(config_text(skills_root)))])
+def test_serve_stdio(tmp_path: Path, skills_root: Path, stub: Recorder, capsys: pytest.CaptureFixture[str]) -> None:
+    path = write(tmp_path / "conf.toml", config_text(skills_root))
+    run("serve", "--config", str(path))
+    assert stub.calls == [{"transport": "stdio"}]
+    assert "serving 3 skills for skillset test over stdio" in capsys.readouterr().err
 
+
+def test_serve_http(tmp_path: Path, skills_root: Path, stub: Recorder) -> None:
+    path = write(tmp_path / "conf.toml", config_text(skills_root))
+    run("serve", "--config", str(path), "--transport", "http", "--port", "9001")
+    assert stub.calls == [{"transport": "http", "host": "127.0.0.1", "port": 9001}]
+
+
+def test_serve_reports_an_optional_skip(tmp_path: Path, skills_root: Path, stub: Recorder, capsys: pytest.CaptureFixture[str]) -> None:
+    extra = f'[groups.optional]\nsources = [{{ path = "{(tmp_path / "absent").as_posix()}", optional = true }}]\n'
+    path = write(tmp_path / "conf.toml", config_text(skills_root, extra=extra))
+    run("serve", "--config", str(path))
+    assert stub.calls == [{"transport": "stdio"}]
+    assert "skipped optional" in capsys.readouterr().err
+
+
+def test_serve_rejects_a_broken_configuration(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = write(tmp_path / "conf.toml", "nope = [")
+    run_fail("serve", "--config", str(path))
+    assert "error:" in capsys.readouterr().err
+
+
+def test_check_counts(tmp_path: Path, skills_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = write(tmp_path / "conf.toml", config_text(skills_root))
+    run("check", "--config", str(path))
     out = capsys.readouterr().out
-    assert "profile test — 3 skills" in out
-    assert "sdo-common" in out
-    assert "etsi-only" in out
-
-
-def test_catalog_skips_optional_sources(make_config: Any, skills_root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    missing = (tmp_path / "absent").as_posix()
-    text = f"""
-[groups.all]
-sources = ["{skills_root.as_posix()}", {{ path = "{missing}", optional = true }}]
-
-[profiles.test]
-title = "Test Writer"
-description = "A test profile."
-groups = ["all"]
-"""
-
-    run(["catalog", "--profile", "test", "--config", str(make_config(text))])
-
-    assert f"skipped optional {missing}: does not exist" in capsys.readouterr().err
-
-
-def test_catalog_reports_a_bad_profile(make_config: Any, skills_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run_fail(["catalog", "--profile", "nope", "--config", str(make_config(config_text(skills_root)))])
-
-    assert "unknown profile 'nope'" in capsys.readouterr().err
-
-
-def test_check_reports_groups_and_profiles(make_config: Any, skills_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run(["check", "--config", str(make_config(config_text(skills_root)))])
-
-    out = capsys.readouterr().out
-    assert "1 group(s), 1 profile(s) from 1 file(s)" in out
+    assert "1 group(s), 1 skillset(s) from 1 file(s)" in out
+    assert "skillset test (from" in out
     assert "group all — 3 skills from 1 source(s)" in out
-    assert "    sdo-common" in out
-    assert "profile test — 3 skills" in out
+    assert "sdo-common" in out
 
 
-def test_check_reports_problems(make_config: Any, capsys: pytest.CaptureFixture[str]) -> None:
-    text = """
+def test_check_reports_overridden_skillsets(tmp_path: Path, skills_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    first = write(tmp_path / "a.toml", config_text(skills_root))
+    second = write(tmp_path / "b.toml", '[skillset]\nname = "second"\n')
+    run("check", "--config", str(first), "--config", str(second))
+    out = capsys.readouterr().out
+    assert "skillset test (from" in out
+    assert "overridden skillset second (from" in out
+
+
+def test_check_reports_duplicate_skills(tmp_path: Path, make_skill: WRITE, capsys: pytest.CaptureFixture[str]) -> None:
+    first = make_skill("one/same")
+    second = make_skill("two/same")
+    text = f"""
+[groups.g1]
+sources = ["{first.parent.as_posix()}"]
+
+[groups.g2]
+sources = ["{second.parent.as_posix()}"]
+
+[skillset]
+name = "test"
+groups = ["g1", "g2"]
+"""
+    path = write(tmp_path / "conf.toml", text)
+    run_fail("check", "--config", str(path))
+    err = capsys.readouterr().err
+    assert "error: skill 'same' is provided by both" in err
+
+
+def test_check_reports_an_empty_skillset(tmp_path: Path, make_skill: WRITE, capsys: pytest.CaptureFixture[str]) -> None:
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    text = f"""
 [groups.g]
-sources = ["owner/repo"]
+sources = [{{ path = "{empty.as_posix()}", optional = true }}]
 
-[profiles.test]
-title = "Test Writer"
-description = "A test profile."
+[skillset]
+name = "test"
 groups = ["g"]
 """
-
-    run_fail(["check", "--config", str(make_config(text))])
-
+    path = write(tmp_path / "conf.toml", text)
+    run_fail("check", "--config", str(path))
     err = capsys.readouterr().err
-    assert "error: source 'owner/repo' is not synced — run skillsets-mcp sync" in err
-    assert "error: profile 'test' cannot be resolved: its group(s) g failed" in err
-
-
-def test_check_reports_shadowed_skills(make_config: Any, make_skill: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    first = make_skill("one/sdo-common").parent
-    second = make_skill("two/sdo-common").parent
-    text = f"""
-[groups.all]
-sources = ["{first.as_posix()}", "{second.as_posix()}"]
-
-[profiles.test]
-title = "Test Writer"
-description = "A test profile."
-groups = ["all"]
-"""
-
-    run(["check", "--config", str(make_config(text))])
-
-    out = capsys.readouterr().out
-    assert f"shadowed: sdo-common (kept {first.as_posix()}, dropped {second.as_posix()})" in out
-    assert "group all — 1 skills from 2 source(s)" in out
+    assert "error: skillset 'test' resolved to 0 skills" in err
 
 
 def test_check_reports_a_missing_configuration(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run_fail(["check", "--config", str(tmp_path / "absent.toml")])
-
+    run_fail("check", "--config", str(tmp_path / "absent.toml"))
     assert "error: config path does not exist" in capsys.readouterr().err
 
 
-def test_check_reports_optional_skips_and_filtered_skills(make_config: Any, skills_root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    missing = (tmp_path / "absent").as_posix()
+def test_check_reports_a_failed_group(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     text = f"""
-[groups.all]
-sources = ["{skills_root.as_posix()}", {{ path = "{missing}", optional = true }}]
+[groups.g]
+sources = ["{(tmp_path / "absent").as_posix()}"]
 
-[profiles.test]
-title = "Test Writer"
-description = "A test profile."
-groups = ["all"]
-skills = ["nope"]
+[skillset]
+name = "test"
+groups = ["g"]
 """
-
-    run_fail(["check", "--config", str(make_config(text))])
-
+    path = write(tmp_path / "conf.toml", text)
+    run_fail("check", "--config", str(path))
     err = capsys.readouterr().err
-    assert f"skipped optional {missing}: does not exist" in err
-    assert "error: profile 'test' names skills no source provides: nope" in err
+    assert "error: source" in err
+    assert "does not exist" in err
+    assert "cannot be resolved: its group(s) g failed" in err
 
 
-def test_serve_runs_the_stdio_transport(make_config: Any, skills_root: Path, stub: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None:
-    run(["serve", "--profile", "test", "--config", str(make_config(config_text(skills_root)))])
+def test_check_reports_a_duplicate_inside_a_group(tmp_path: Path, make_skill: WRITE, capsys: pytest.CaptureFixture[str]) -> None:
+    first = make_skill("one/same")
+    second = make_skill("two/same")
+    text = f"""
+[groups.g]
+sources = ["{first.parent.as_posix()}", "{second.parent.as_posix()}"]
 
-    assert stub == {"transport": "stdio"}
-    assert "serving 3 skills for profile test over stdio" in capsys.readouterr().err
+[skillset]
+name = "test"
+groups = ["g"]
+"""
+    path = write(tmp_path / "conf.toml", text)
+    run_fail("check", "--config", str(path))
+    captured = capsys.readouterr()
+    assert "error: skill 'same' is provided by both" in captured.err
+    assert "group g — 2 source(s)" in captured.out
 
 
-def test_serve_runs_the_http_transport(make_config: Any, skills_root: Path, stub: dict[str, Any]) -> None:
-    run(["serve", "--profile", "test", "--config", str(make_config(config_text(skills_root))), "--transport", "http", "--port", "9001"])
+def test_check_prints_an_optional_source_as_skipped(tmp_path: Path, make_skill: WRITE, capsys: pytest.CaptureFixture[str]) -> None:
+    root = make_skill("solo")
+    text = f"""
+[groups.g]
+sources = ["{root.parent.as_posix()}", {{ path = "{(tmp_path / "absent").as_posix()}", optional = true }}]
 
-    assert stub == {"transport": "http", "host": "127.0.0.1", "port": 9001}
+[skillset]
+name = "test"
+groups = ["g"]
+"""
+    path = write(tmp_path / "conf.toml", text)
+    run("check", "--config", str(path))
+    err = capsys.readouterr().err
+    assert "skipped optional" in err
 
 
-def test_serve_reports_a_bad_profile(make_config: Any, skills_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run_fail(["serve", "--profile", "nope", "--config", str(make_config(config_text(skills_root)))])
+def test_sync_reports_a_missing_configuration(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run_fail("sync", "--config", str(tmp_path / "absent.toml"))
+    assert "error: config path does not exist" in capsys.readouterr().err
 
-    assert "unknown profile 'nope'" in capsys.readouterr().err
 
-
-def test_sync_with_only_local_sources(make_config: Any, skills_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run(["sync", "--config", str(make_config(config_text(skills_root)))])
-
+def test_sync_with_only_local_sources(tmp_path: Path, skills_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = write(tmp_path / "conf.toml", config_text(skills_root))
+    run("sync", "--config", str(path))
     assert "nothing to sync — only local sources" in capsys.readouterr().out
 
 
-def test_sync_reports_commits_lock_and_skips(monkeypatch: pytest.MonkeyPatch, make_config: Any, skills_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    seen: list[str] = []
+def test_sync_prints_the_resolved_commits(tmp_path: Path, skills_root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    path = write(tmp_path / "conf.toml", config_text(skills_root))
+    lock = tmp_path / "skills.lock.toml"
 
-    def fake_sync(sources: Any, cache_root: Path) -> SyncResult:
-        seen.extend(source.locator for source in sources)
-        return SyncResult(commits={"owner/repo": "abcdef1234567890"}, skipped=(("opt/repo", "is not synced"),), lock=cache_root / "skills.lock.toml")
+    def fake_sync(sources: Iterable[SkillSource], cache_root: Path) -> SyncResult:
+        assert list(sources)
+        return SyncResult(
+            commits={"owner/repo": "abcdef1234567890"},
+            skipped=(("opt/repo", "is not synced"),),
+            lock=lock,
+        )
 
     monkeypatch.setattr(commands, "sync_sources", fake_sync)
-
-    run(["sync", "--config", str(make_config(config_text(skills_root)))])
-
+    run("sync", "--config", str(path))
     captured = capsys.readouterr()
-    assert seen == [skills_root.as_posix()]
     assert "synced owner/repo at abcdef123456" in captured.out
-    assert "lock:" in captured.out
+    assert f"lock: {lock}" in captured.out
     assert "skipped optional opt/repo: is not synced" in captured.err
 
 
-def test_sync_reports_errors(monkeypatch: pytest.MonkeyPatch, make_config: Any, skills_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    def fake_sync(sources: Any, cache_root: Path) -> SyncResult:
-        raise SyncError("git is not installed or not on PATH")
+def test_sync_reports_a_failure(tmp_path: Path, skills_root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    path = write(tmp_path / "conf.toml", config_text(skills_root))
 
-    monkeypatch.setattr(commands, "sync_sources", fake_sync)
+    def fail(sources: Iterable[SkillSource], cache_root: Path) -> SyncResult:
+        raise SyncError("git is not installed")
 
-    run_fail(["sync", "--config", str(make_config(config_text(skills_root)))])
-
-    assert "error: git is not installed or not on PATH" in capsys.readouterr().err
-
-
-def test_sync_reports_a_bad_profile(make_config: Any, skills_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run_fail(["sync", "--profile", "nope", "--config", str(make_config(config_text(skills_root)))])
-
-    assert "unknown profile 'nope'" in capsys.readouterr().err
+    monkeypatch.setattr(commands, "sync_sources", fail)
+    run_fail("sync", "--config", str(path))
+    assert "error: git is not installed" in capsys.readouterr().err
 
 
-def test_version(capsys: pytest.CaptureFixture[str]) -> None:
-    run(["--version"])
-
-    assert capsys.readouterr().out.strip()
-
-
-@pytest.mark.filterwarnings("ignore:Cyclopts application invoked without tokens")
-def test_main_runs_the_app(monkeypatch: pytest.MonkeyPatch, make_config: Any, skills_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    path = make_config(config_text(skills_root))
-    monkeypatch.setattr("sys.argv", ["skillsets-mcp", "profiles", "--config", str(path)])
-
-    with pytest.raises(SystemExit) as exit_info:
-        cli_app.main()
-
-    assert exit_info.value.code == 0
-    assert "Test Writer" in capsys.readouterr().out
-
-
-@pytest.mark.filterwarnings("ignore:Cyclopts application invoked without tokens")
-def test_module_runs_as_main(monkeypatch: pytest.MonkeyPatch, make_config: Any, skills_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    path = make_config(config_text(skills_root))
-    monkeypatch.setattr("sys.argv", ["skillsets-mcp", "profiles", "--config", str(path)])
-
-    with pytest.raises(SystemExit) as exit_info:
-        runpy.run_module("skillsets_mcp", run_name="__main__")
-
-    assert exit_info.value.code == 0
-    assert "Test Writer" in capsys.readouterr().out
-
-
-def config_text(skills_root: Path, *, extra: str = "", profile: str = "test") -> str:
+def config_text(skills_root: Path, *, extra: str = "") -> str:
     return f"""
 [groups.all]
 sources = ["{skills_root.as_posix()}"]
 
-[profiles.{profile}]
+[skillset]
+name = "test"
 title = "Test Writer"
 description = "A test profile."
-groups = ["all"]
 {extra}
 """
 
 
+def test_version(capsys: pytest.CaptureFixture[str]) -> None:
+    run("--version")
+    assert "0.0.0" in capsys.readouterr().out
+
+
+@pytest.mark.filterwarnings("ignore:Cyclopts application invoked without tokens")
+def test_main(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["skillsets-mcp", "--version"])
+    with pytest.raises(SystemExit) as info:
+        main()
+    assert info.value.code in (0, None)
+
+
+@pytest.mark.filterwarnings("ignore:Cyclopts application invoked without tokens")
+def test_module_entry_point(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["skillsets_mcp", "--version"])
+    with pytest.raises(SystemExit) as info:
+        runpy.run_module("skillsets_mcp", run_name="__main__")
+    assert info.value.code in (0, None)
+
+
 @pytest.fixture
-def stub(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """Replace the server with one that records how it was run."""
-    recorded: dict[str, Any] = {}
-
-    class Stub:
-        @staticmethod
-        def run(**kwargs: Any) -> None:
-            recorded.update(kwargs)
-
-    monkeypatch.setattr(commands, "build_server", lambda profile, skills: Stub())
-    return recorded
+def stub(monkeypatch: pytest.MonkeyPatch) -> Recorder:
+    recorder = Recorder()
+    monkeypatch.setattr(commands, "build_server", lambda *args, **kwargs: recorder)
+    return recorder
 
 
-def run(tokens: list[str]) -> None:
-    """Run the CLI in-process. Cyclopts exits the process when a command returns."""
-    with pytest.raises(SystemExit) as exit_info:
-        cli_app.app(tokens)
-
-    assert exit_info.value.code == 0
+def run(*tokens: str) -> None:
+    with pytest.raises(SystemExit) as info:
+        app(list(tokens))
+    assert info.value.code in (0, None)
 
 
-def run_fail(tokens: list[str]) -> None:
-    with pytest.raises(SystemExit) as exit_info:
-        cli_app.app(tokens)
+def run_fail(*tokens: str) -> None:
+    with pytest.raises(SystemExit) as info:
+        app(list(tokens))
+    assert info.value.code == 1
 
-    assert exit_info.value.code == 1
+
+def write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+    return path

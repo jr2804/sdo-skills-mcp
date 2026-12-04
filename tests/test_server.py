@@ -12,7 +12,7 @@ from fastmcp.skills import SkillsClientExtension
 from fastmcp.skills.models import GetSkillParams, GetSkillRequest, GetSkillResult, ListSkillsParams, ListSkillsRequest, ListSkillsResult
 
 from skillsets_mcp.catalog import discover_skills
-from skillsets_mcp.config import Profile
+from skillsets_mcp.config import Skillset
 from skillsets_mcp.server import _as_text, build_server
 
 WRITE = Callable[..., Path]
@@ -82,12 +82,19 @@ async def test_read_skill_unknown_path(server: FastMCP) -> None:
             await client.call_tool("read_skill", {"name": "sdo-common", "path": "missing.md"})
 
 
+def test_an_empty_description_leaves_no_gap(make_skill: WRITE) -> None:
+    root = make_skill("solo")
+    skillset = Skillset(name="plain", title="Plain", description="", groups=None, path=Path("conf.toml"))
+    server = build_server(skillset, discover_skills(root.parent))
+    assert "The Plain skillset.\n\nThis server offers 1 skill(s)." in (server.instructions or "")
+
+
 @pytest.fixture
 def server(make_skill: WRITE) -> FastMCP:
     root = make_skill("sdo-common", description="Common rules.", files={"references/procedures.md": "Procedure text.\n"})
     make_skill("etsi-only", description="ETSI rules.")
-    profile = Profile(id="test", title="Test Writer", description="A test profile.", groups=("g",))
-    return build_server(profile, discover_skills(root.parent))
+    skillset = Skillset(name="test", title="Test Writer", description="A test profile.", groups=None, path=Path("conf.toml"))
+    return build_server(skillset, discover_skills(root.parent))
 
 
 def test_as_text() -> None:

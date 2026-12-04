@@ -43,4 +43,5 @@ def test_mise_runs_the_suite() -> None:
 
 
 def test_example_configuration_ships() -> None:
-    assert (ROOT / "examples" / "conf.d" / "sdo.toml").is_file()
+    for name in ("3gpp", "etsi", "itut"):
+        assert (ROOT / "examples" / f"{name}.toml").is_file()

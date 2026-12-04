@@ -21,7 +21,7 @@ def test_resolve_cache_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_resolve_cache_default(fake_home: Path) -> None:
-    assert resolve_cache() == fake_home / ".cache" / "skillsets-mcp"
+    assert resolve_cache() == fake_home / ".cache" / "skillsets"
 
 
 def test_source_dir_is_stable(tmp_path: Path) -> None:

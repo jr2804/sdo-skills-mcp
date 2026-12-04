@@ -23,7 +23,6 @@ app = App(
     version_flags=["--version", "-v"],
 )
 app.command(commands.serve)
-app.command(commands.profiles)
 app.command(commands.catalog)
 app.command(commands.check)
 app.command(commands.sync)

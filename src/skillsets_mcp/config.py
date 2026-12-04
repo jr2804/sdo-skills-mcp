@@ -1,4 +1,4 @@
-"""Load the configuration: the files in conf.d that define groups and profiles."""
+"""Load the mise-style configuration hierarchy of groups and one skillset."""
 
 from __future__ import annotations
 
@@ -13,7 +13,11 @@ from skillsets_mcp.errors import ConfigError
 from skillsets_mcp.sources import SkillSource, parse_source
 
 CONFIG_ENV = "SKILLSETS_CONFIG"
-DEFAULT_CONFIG_DIR = Path(".config") / "skillsets-mcp" / "conf.d"
+CONFIG_NAME = "config.toml"
+CONF_D = "conf.d"
+PROJECT_DIR = Path(".config") / "skillsets"
+GLOBAL_DIR = Path(".config") / "skillsets"
+PROJECT_FILES = ("skillsets.local.toml", ".skillsets.toml")
 
 
 @dataclass(frozen=True)
@@ -25,14 +29,14 @@ class Group:
 
 
 @dataclass(frozen=True)
-class Profile:
-    """A named composition of groups, served as one MCP server."""
+class Skillset:
+    """The set of groups one server serves; the closest definition wins."""
 
-    id: str
+    name: str
     title: str
     description: str
-    groups: tuple[str, ...]
-    skills: tuple[str, ...] | None = None
+    groups: tuple[str, ...] | None
+    path: Path
 
 
 @dataclass(frozen=True)
@@ -40,39 +44,55 @@ class Config:
     """Everything loaded from the configuration files."""
 
     groups: Mapping[str, Group]
-    profiles: Mapping[str, Profile]
+    skillsets: tuple[Skillset, ...]
     files: tuple[Path, ...]
 
+    @property
+    def skillset(self) -> Skillset:
+        """The active skillset: the one from the highest-precedence file."""
+        return self.skillsets[0]
 
-def config_paths(option: Sequence[Path] | None = None) -> list[Path]:
-    """The configuration files: ``--config``, ``SKILLSETS_CONFIG`` or the default conf.d."""
-    if option:
-        entries = [Path(entry).expanduser() for entry in option]
-    else:
-        raw = os.environ.get(CONFIG_ENV, "")
-        entries = [Path(part).expanduser() for part in raw.split(os.pathsep) if part]
-        if not entries:
-            entries = [Path.home() / DEFAULT_CONFIG_DIR]
-    files: list[Path] = []
-    for entry in entries:
-        if entry.is_dir():
-            files.extend(sorted(entry.glob("*.toml")))
-        elif entry.is_file():
-            files.append(entry)
-        else:
-            raise ConfigError(f"config path does not exist: {entry}")
-    unique = list(dict.fromkeys(files))
-    if not unique:
-        where = ", ".join(str(entry) for entry in entries)
-        raise ConfigError(f"no configuration found in {where} — create a *.toml file with [groups.<name>] and [profiles.<name>] tables")
-    return unique
+
+def config_paths(
+    option: Sequence[Path] | None = None,
+    *,
+    cwd: Path | None = None,
+    home: Path | None = None,
+) -> list[Path]:
+    """The configuration files: ``--config``, ``SKILLSETS_CONFIG`` or the discovered hierarchy."""
+    entries = _entries(option)
+    if entries:
+        files = _expand(entries)
+        if not files:
+            where = ", ".join(str(entry) for entry in entries)
+            raise ConfigError(f"no configuration found in {where} — expected config.toml or *.toml files")
+        return list(dict.fromkeys(files))
+    base = cwd or Path.cwd()
+    files = discover_config(base, home or Path.home())
+    if not files:
+        raise ConfigError(
+            f"no configuration found — create {PROJECT_FILES[0]} in {base} or {GLOBAL_DIR / CONFIG_NAME} in the home directory",
+        )
+    return files
+
+
+def discover_config(cwd: Path, home: Path) -> list[Path]:
+    """The project files, then the project config.toml + conf.d, then the global ones."""
+    project = cwd / PROJECT_DIR
+    global_ = home / GLOBAL_DIR
+    candidates = [cwd / name for name in PROJECT_FILES]
+    candidates.append(project / CONFIG_NAME)
+    candidates.extend(_conf_d(project))
+    candidates.append(global_ / CONFIG_NAME)
+    candidates.extend(_conf_d(global_))
+    return [path for path in candidates if path.is_file()]
 
 
 def load_config(paths: Sequence[Path]) -> Config:
-    """Read every file, merging groups and profiles and rejecting duplicates."""
+    """Read every file, merging groups and rejecting duplicate definitions."""
     groups: dict[str, Group] = {}
-    profiles: dict[str, Profile] = {}
-    origin: dict[tuple[str, str], Path] = {}
+    group_origin: dict[str, Path] = {}
+    skillsets: list[Skillset] = []
     for path in paths:
         try:
             text = path.read_text(encoding="utf-8")
@@ -82,35 +102,51 @@ def load_config(paths: Sequence[Path]) -> Config:
             data = tomllib.loads(text)
         except tomllib.TOMLDecodeError as exc:
             raise ConfigError(f"{path}: {exc}") from exc
-        _no_unknown(data, {"groups", "profiles"}, str(path))
+        _no_unknown(data, {"groups", "skillset"}, str(path))
         for name, body in _tables(data, "groups", path).items():
-            if (name, "group") in origin:
-                raise ConfigError(f"group {name!r} is defined twice: {origin[(name, 'group')]} and {path}")
+            if name in group_origin:
+                raise ConfigError(f"group {name!r} is defined twice: {group_origin[name]} and {path}")
             groups[name] = _group(name, body, path)
-            origin[(name, "group")] = path
-        for name, body in _tables(data, "profiles", path).items():
-            if (name, "profile") in origin:
-                raise ConfigError(f"profile {name!r} is defined twice: {origin[(name, 'profile')]} and {path}")
-            profiles[name] = _profile(name, body, path)
-            origin[(name, "profile")] = path
-    if not profiles:
+            group_origin[name] = path
+        if "skillset" in data:
+            body = data["skillset"]
+            if not isinstance(body, dict):
+                raise ConfigError(f"{path}: [skillset] must be a table")
+            skillsets.append(_skillset(path.stem, body, path))
+    if not skillsets:
         where = ", ".join(str(path) for path in paths)
-        raise ConfigError(f"no profiles defined in {where}")
-    for profile in profiles.values():
-        unknown = [name for name in profile.groups if name not in groups]
-        if unknown:
-            known = ", ".join(sorted(groups)) or "none"
-            raise ConfigError(f"profile {profile.id!r} names unknown group(s) {', '.join(unknown)} — known: {known}")
-    return Config(groups=groups, profiles=profiles, files=tuple(paths))
+        raise ConfigError(f"no [skillset] defined in {where}")
+    for skillset in skillsets:
+        _validate_groups(skillset, groups)
+    return Config(groups=groups, skillsets=tuple(skillsets), files=tuple(paths))
 
 
-def get_profile(config: Config, profile_id: str) -> Profile:
-    """One profile by id, or an error naming the available ids."""
-    profile = config.profiles.get(profile_id)
-    if profile is None:
-        known = ", ".join(sorted(config.profiles)) or "none"
-        raise ConfigError(f"unknown profile {profile_id!r} — available: {known}")
-    return profile
+def _entries(option: Sequence[Path] | None) -> list[Path]:
+    if option:
+        return [Path(entry).expanduser() for entry in option]
+    raw = os.environ.get(CONFIG_ENV, "")
+    return [Path(part).expanduser() for part in raw.split(os.pathsep) if part]
+
+
+def _expand(entries: Sequence[Path]) -> list[Path]:
+    files: list[Path] = []
+    for entry in entries:
+        if entry.is_dir():
+            main = entry / CONFIG_NAME
+            if main.is_file():
+                files.append(main)
+            files.extend(sorted(path for path in entry.glob("*.toml") if path != main))
+            files.extend(_conf_d(entry))
+        elif entry.is_file():
+            files.append(entry)
+        else:
+            raise ConfigError(f"config path does not exist: {entry}")
+    return files
+
+
+def _conf_d(directory: Path) -> list[Path]:
+    conf = directory / CONF_D
+    return sorted(conf.glob("*.toml")) if conf.is_dir() else []
 
 
 def _tables(data: Mapping[str, Any], key: str, path: Path) -> Mapping[str, Any]:
@@ -133,16 +169,29 @@ def _group(name: str, body: Mapping[str, Any], path: Path) -> Group:
     return Group(name=name, sources=sources)
 
 
-def _profile(name: str, body: Mapping[str, Any], path: Path) -> Profile:
-    where = f"{path}: profile {name!r}"
-    _no_unknown(body, {"title", "description", "groups", "skills"}, where)
-    return Profile(
-        id=name,
-        title=_string(body, "title", where),
-        description=_string(body, "description", where),
-        groups=_string_list(body, "groups", where),
-        skills=_string_list(body, "skills", where) if "skills" in body else None,
+def _skillset(default_name: str, body: Mapping[str, Any], path: Path) -> Skillset:
+    where = f"{path}: [skillset]"
+    _no_unknown(body, {"name", "title", "description", "groups"}, where)
+    name = _optional_string(body, "name", where) or default_name
+    return Skillset(
+        name=name,
+        title=_optional_string(body, "title", where) or name,
+        description=_optional_string(body, "description", where) or "",
+        groups=_string_list(body, "groups", where) if "groups" in body else None,
+        path=path,
     )
+
+
+def _validate_groups(skillset: Skillset, groups: Mapping[str, Group]) -> None:
+    if skillset.groups is None:
+        return
+    unknown = [name for name in skillset.groups if name not in groups]
+    if unknown:
+        known = ", ".join(sorted(groups)) or "none"
+        raise ConfigError(f"skillset {skillset.name!r} names unknown group(s) {', '.join(unknown)} — known: {known}")
+    for index, name in enumerate(skillset.groups):
+        if name in skillset.groups[:index]:
+            raise ConfigError(f"skillset {skillset.name!r} names group {name!r} twice")
 
 
 def _no_unknown(data: Mapping[str, Any], allowed: set[str], where: str) -> None:
@@ -151,8 +200,10 @@ def _no_unknown(data: Mapping[str, Any], allowed: set[str], where: str) -> None:
         raise ConfigError(f"{where}: unknown key(s): {', '.join(sorted(unknown))} — expected: {', '.join(sorted(allowed))}")
 
 
-def _string(body: Mapping[str, Any], key: str, where: str) -> str:
+def _optional_string(body: Mapping[str, Any], key: str, where: str) -> str:
     value = body.get(key)
+    if value is None:
+        return ""
     if not isinstance(value, str) or not value.strip():
         raise ConfigError(f"{where}: '{key}' must be a non-empty string")
     return value

@@ -43,16 +43,16 @@ def fake_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return home
 
 
-def local_config(skills_root: Path, *, profile: str = "test", extra: str = "") -> str:
+def local_config(skills_root: Path, *, name: str = "test", extra: str = "") -> str:
     """A minimal configuration pointing at one local root."""
     return f"""
 [groups.all]
 sources = ["{skills_root.as_posix()}"]
 
-[profiles.{profile}]
+[skillset]
+name = "{name}"
 title = "Test Writer"
 description = "A test profile."
-groups = ["all"]
 {extra}
 """
 

@@ -1,8 +1,9 @@
 # Skillsets MCP
 
 Serve named sets of agent skills (skillsets) over the Model Context Protocol:
-config-driven groups of git or local sources, composed into profiles. Works with any
-agent-skills repository; `jr2804/sdo-skills` is the reference one.
+config-driven groups of git or local sources, with a skillset selecting groups from
+the merged pool. Works with any agent-skills repository; `jr2804/sdo-skills` is the
+reference one.
 
 ## DOX — self-documenting AGENTS.md hierarchy
 
@@ -97,18 +98,20 @@ _Always-injected_ — keep minimal. Everything else → `.agents/` files.
 1. **Skill bodies live in their own repositories.** This repo ships the server only;
    fix a skill in the repository that owns it (e.g. `jr2804/sdo-skills`), never in a
    copy under a cache.
-2. **Skillsets are data.** `conf.d/*.toml` — `[groups.<name>]` sources and
-   `[profiles.<name>]` composition — decides what every host serves;
-   `examples/conf.d/sdo.toml` is the reference. A new skillset is a TOML file, not a
-   branch in the CLI.
-3. **Declaration order wins.** Groups resolve sources in declaration order; the first
-   declaration of a skill name wins, and inside one container the shallowest
-   `SKILL.md` shadows deeper ones (npx `skills` semantics). `discover_skills` and
-   `merge_reports` must keep that order stable.
+2. **Skillsets are data.** The mise-style hierarchy — `skillsets.local.toml`,
+   `.skillsets.toml`, `.config/skillsets/config.toml`, `conf.d/*.toml`, then the
+   same under `~/.config/skillsets` — supplies `[groups.<name>]` sources and one
+   `[skillset]`; `examples/{etsi,3gpp,itut}.toml` are the references. A new skillset
+   is a TOML file, not a branch in the CLI.
+3. **Declaration order wins.** All files merge into one group pool; the closest
+   `[skillset]` wins and the skillset's `groups` order decides the list order.
+   Inside one container the shallowest `SKILL.md` shadows deeper ones (npx `skills`
+   semantics); a duplicate skill name across selected groups is an error, never a
+   silent override. `discover_skills` and `merge_reports` must keep that order stable.
 4. **No validation of our own.** Parsing a skill belongs to FastMCP's `Skill` model
    ("Skill folder 'x' must match its SKILL.md name 'y'"); we wrap its error as
    `CatalogError` and add no second opinion. Only rules FastMCP has no opinion on
-   (duplicate names, unknown keys, unknown profile/group references) get our messages.
+   (duplicate names, unknown keys, unknown skillset/group references) get our messages.
 5. **`serve` never fetches.** `serve`, `catalog` and `check` read the cache only;
    `sync` is the only command that writes — it materialises sparse git checkouts under
    `SKILLSETS_CACHE` and records commits in `skills.lock.toml`. Both MCP surfaces stay
@@ -117,11 +120,11 @@ _Always-injected_ — keep minimal. Everything else → `.agents/` files.
 6. **Only `server.py` builds the server.** `catalog.py` and `config.py` may use the
    FastMCP `Skill` model but must not import the server, so the catalog stays testable
    without one.
-7. **The CLI surface is a contract.** Commands `serve`, `profiles`, `catalog`,
-   `check`, `sync`, their option spellings, `--config`/`SKILLSETS_CONFIG`,
-   `--cache`/`SKILLSETS_CACHE`, and exit code 1 on any error stay stable unless the
-   change is deliberate. Bare invocation prints help and exits 0 (Cyclopts;
-   `tests/test_cli.py` pins the exit codes).
+7. **The CLI surface is a contract.** Commands `serve`, `catalog`, `check`,
+   `sync`, their option spellings, the discovery order above, `--config`/
+   `SKILLSETS_CONFIG`, `--cache`/`SKILLSETS_CACHE`, and exit code 1 on any error stay
+   stable unless the change is deliberate. Bare invocation prints help and exits 0
+   (Cyclopts; `tests/test_cli.py` pins the exit codes).
 8. **100 % coverage is the gate.** `mise test` (= `uv run pytest`) fails below 100 %,
    so every new behaviour needs a test; a focused run needs `--no-cov`.
 9. **Windows fixtures use `newline="\n"`.** CRLF breaks the exact-output asserts.

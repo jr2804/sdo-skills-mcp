@@ -15,13 +15,13 @@ Kept compact — agents hallucinate less when they know where definitions live.
 | ---------------------- | --------------------------------------------------------------- | ----------------------------------------------- |
 | Package source root    | `src/skillsets_mcp/`  | `__init__.py`, `__about__.py` (version)         |
 | CLI entry points       | `src/skillsets_mcp/cli/`            | `app.py` (Cyclopts app), `args.py`, `commands.py` |
-| Configuration loader   | `src/skillsets_mcp/config.py`                                   | `CONFIG_ENV`, `DEFAULT_CONFIG_DIR`, `load_config`, `get_profile` |
+| Configuration loader   | `src/skillsets_mcp/config.py`                                   | `CONFIG_ENV`, `config_paths`, `discover_config`, `load_config` |
 | Source parsing         | `src/skillsets_mcp/sources.py`                                  | `parse_source`, `GitSource`, `LocalSource`     |
 | Cache and lock         | `src/skillsets_mcp/cache.py`                                    | `CACHE_ENV`, `LOCK_NAME`, `source_dir`, `write_lock` |
 | Git fetch              | `src/skillsets_mcp/sync.py`                                     | `sync_sources`, `materialise`                  |
-| Skill resolution       | `src/skillsets_mcp/catalog.py`                                  | `SKILL_FILE`, `MAX_DEPTH`, `resolve_profile`, `discover_skills` |
+| Skill resolution       | `src/skillsets_mcp/catalog.py`                                  | `SKILL_FILE`, `MAX_DEPTH`, `resolve_skillset`, `discover_skills` |
 | MCP surface            | `src/skillsets_mcp/server.py`                                   | `build_server`, `list_skills`, `read_skill`    |
-| Reference config       | `examples/conf.d/sdo.toml`                                      | `[groups.*]`, `[profiles.*]`                   |
+| Reference config       | `examples/{etsi,3gpp,itut}.toml`                                 | `[groups.*]`, `[skillset]`                     |
 | Test suite             | `tests/`                                                        | `test_*.py`, `conftest.py`                      |
 | Project metadata       | `pyproject.toml`                                                | `[project]`, `[tool.pytest.ini_options]`        |
 | Linter/formatter       | `ruff.toml`                                                     | Ruff rule selection, line length                |
@@ -38,7 +38,8 @@ Kept compact — agents hallucinate less when they know where definitions live.
   **container** scanned up to `MAX_DEPTH` (3) levels; a `SKILL.md` stops the descent,
   so the shallowest skill shadows deeper ones.
 - Sources may be local paths or git repositories (`owner/repo[@ref][/sub/dir]`, full
-  URLs, `git@` scp syntax). Local paths win only through declaration order.
+  URLs, `git@` scp syntax). A skill name may be provided only once across the
+  selected groups; a duplicate is an error naming both sources.
 - Inside a skill, files are addressed relative to the skill root
   (`references/procedures.md`, not `<skill-id>/references/…`).
 - `Skill.files` values are **bytes** on the client side; the server decodes them with

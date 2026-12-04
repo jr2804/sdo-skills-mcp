@@ -1,4 +1,4 @@
-"""Build the MCP server for one skillset profile."""
+"""Build the MCP server for the active skillset."""
 
 from __future__ import annotations
 
@@ -8,10 +8,10 @@ from fastmcp import FastMCP, Skill
 from fastmcp.exceptions import ToolError
 from fastmcp.skills.provider import SkillCatalogProvider
 
-from skillsets_mcp.config import Profile
+from skillsets_mcp.config import Skillset
 
 INSTRUCTIONS = """\
-The {title} skillset: {description}
+{intro}
 
 This server offers {count} skill(s). Each one is an MCP resource — `skill://<name>/SKILL.md` plus its \
 reference files — and is also served through the MCP skills extension (`skills/list`, `skills/get`).
@@ -22,11 +22,14 @@ before you write anything.
 """
 
 
-def build_server(profile: Profile, skills: Sequence[Skill]) -> FastMCP:
-    """The server for one profile; ``skills`` must be non-empty."""
+def build_server(skillset: Skillset, skills: Sequence[Skill]) -> FastMCP:
+    """The server for one skillset; ``skills`` must be non-empty."""
+    intro = f"The {skillset.title} skillset."
+    if skillset.description:
+        intro = f"{intro} {skillset.description}"
     mcp = FastMCP(
-        name=f"skillsets ({profile.id})",
-        instructions=INSTRUCTIONS.format(title=profile.title, description=profile.description, count=len(skills)),
+        name=f"skillsets ({skillset.name})",
+        instructions=INSTRUCTIONS.format(intro=intro, count=len(skills)),
     )
     mcp.add_provider(SkillCatalogProvider(list(skills)))
     by_name = {skill.name: skill for skill in skills}

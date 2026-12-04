@@ -14,7 +14,7 @@ from skillsets_mcp.sources import GitSource
 
 CACHE_ENV = "SKILLSETS_CACHE"
 LOCK_NAME = "skills.lock.toml"
-DEFAULT_CACHE_DIR = Path(".cache") / "skillsets-mcp"
+DEFAULT_CACHE_DIR = Path(".cache") / "skillsets"
 
 
 @dataclass(frozen=True)
@@ -27,7 +27,7 @@ class LockEntry:
 
 
 def resolve_cache(option: Path | None = None) -> Path:
-    """The cache root: ``--cache``, ``SKILLSETS_CACHE`` or ``~/.cache/skillsets-mcp``."""
+    """The cache root: ``--cache``, ``SKILLSETS_CACHE`` or ``~/.cache/skillsets``."""
     if option is not None:
         return Path(option).expanduser()
     raw = os.environ.get(CACHE_ENV, "")

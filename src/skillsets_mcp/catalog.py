@@ -1,16 +1,16 @@
-"""Resolve the sources of a profile into the skills it serves."""
+"""Resolve the sources of the active skillset into the skills it serves."""
 
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from fastmcp import Skill
 
 from skillsets_mcp.cache import source_dir
-from skillsets_mcp.config import Config, Group, Profile, get_profile
+from skillsets_mcp.config import Config, Group, Skillset
 from skillsets_mcp.errors import CatalogError
 from skillsets_mcp.sources import GitSource, LocalSource, SkillSource
 
@@ -30,32 +30,27 @@ class SourceReport:
 
 
 @dataclass(frozen=True)
-class Shadowed:
-    """A skill a later source provides under a name already taken."""
-
-    name: str
-    kept: str
-    dropped: str
-
-
-@dataclass(frozen=True)
 class Resolution:
-    """A profile's sources and the skills they resolve to."""
+    """A skillset's sources and the skills they resolve to."""
 
-    profile: Profile
+    skillset: Skillset
     sources: tuple[SourceReport, ...]
     skills: tuple[Skill, ...]
-    shadowed: tuple[Shadowed, ...]
 
 
-def resolve_profile(config: Config, profile_id: str, cache_root: Path) -> Resolution:
-    """Resolve one profile from the configuration."""
-    profile = get_profile(config, profile_id)
+def resolve_skillset(config: Config, cache_root: Path) -> Resolution:
+    """Resolve the active skillset, in the order its groups and sources are declared."""
+    skillset = config.skillset
+    names = skillset.groups if skillset.groups is not None else tuple(config.groups)
     reports: list[SourceReport] = []
-    for group_name in profile.groups:
+    for group_name in names:
         reports.extend(resolve_group(config.groups[group_name], cache_root))
-    skills, shadowed = compose(profile, reports)
-    return Resolution(profile=profile, sources=tuple(reports), skills=tuple(skills), shadowed=tuple(shadowed))
+    merged = merge_reports(reports)
+    skills = list(merged.values())
+    if not skills:
+        hint = " — run skillsets-mcp sync" if any(isinstance(report.source, GitSource) for report in reports) else ""
+        raise CatalogError(f"skillset {skillset.name!r} resolved to 0 skills{hint}")
+    return Resolution(skillset=skillset, sources=tuple(reports), skills=tuple(skills))
 
 
 def resolve_group(group: Group, cache_root: Path) -> list[SourceReport]:
@@ -110,40 +105,20 @@ def discover_skills(root: Path) -> list[Skill]:
     return [_load(path) for path in found]
 
 
-def compose(profile: Profile, reports: Sequence[SourceReport]) -> tuple[list[Skill], list[Shadowed]]:
-    """Merge the reports and fail loudly when a profile resolves to nothing."""
-    merged, shadowed = merge_reports(reports)
-    skills = select_skills(profile, merged)
-    if not skills:
-        hint = " — run skillsets-mcp sync" if any(isinstance(report.source, GitSource) for report in reports) else ""
-        raise CatalogError(f"profile {profile.id!r} resolved to 0 skills{hint}")
-    return skills, shadowed
-
-
-def merge_reports(reports: Sequence[SourceReport]) -> tuple[dict[str, Skill], list[Shadowed]]:
-    """Merge skills by name; the first report that provides a name wins."""
+def merge_reports(reports: Sequence[SourceReport]) -> dict[str, Skill]:
+    """Merge skills by name; a name provided twice is an error, not a shadow."""
     merged: dict[str, Skill] = {}
     origins: dict[str, str] = {}
-    shadowed: list[Shadowed] = []
     for report in reports:
         for skill in report.skills:
             kept = origins.get(skill.name)
             if kept is not None:
-                shadowed.append(Shadowed(name=skill.name, kept=kept, dropped=report.source.locator))
-                continue
+                if kept == report.source.locator:
+                    raise CatalogError(f"skill {skill.name!r} is provided twice by {kept}")
+                raise CatalogError(f"skill {skill.name!r} is provided by both {kept} and {report.source.locator}")
             merged[skill.name] = skill
             origins[skill.name] = report.source.locator
-    return merged, shadowed
-
-
-def select_skills(profile: Profile, merged: Mapping[str, Skill]) -> list[Skill]:
-    """The whole merged set, or the skills listed on the profile."""
-    if profile.skills is None:
-        return list(merged.values())
-    missing = [name for name in profile.skills if name not in merged]
-    if missing:
-        raise CatalogError(f"profile {profile.id!r} names skills no source provides: {', '.join(missing)}")
-    return [merged[name] for name in profile.skills]
+    return merged
 
 
 def _unavailable(source: SkillSource, reason: str) -> tuple[None, str]:

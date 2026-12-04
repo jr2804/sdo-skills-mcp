@@ -10,15 +10,13 @@ import pytest
 from skillsets_mcp.cache import source_dir
 from skillsets_mcp.catalog import (
     SourceReport,
-    compose,
     discover_skills,
     merge_reports,
     resolve_group,
-    resolve_profile,
-    select_skills,
+    resolve_skillset,
     source_root,
 )
-from skillsets_mcp.config import Config, Group, Profile
+from skillsets_mcp.config import Config, Group, Skillset
 from skillsets_mcp.errors import CatalogError
 from skillsets_mcp.sources import GitSource, LocalSource
 
@@ -109,70 +107,92 @@ def test_resolve_group_skips_an_optional_failure(tmp_path: Path) -> None:
         resolve_group(strict, tmp_path)
 
 
-def test_merge_reports_first_wins(make_skill: WRITE) -> None:
+def test_merge_reports_keeps_the_declaration_order(make_skill: WRITE) -> None:
+    root = make_skill("root/a")
+    report = SourceReport(group="g", source=local(root.parent), root=root.parent, skills=tuple(discover_skills(root.parent)))
+    assert list(merge_reports([report])) == ["a"]
+
+
+def test_merge_reports_rejects_a_duplicate_across_sources(make_skill: WRITE) -> None:
     first = make_skill("one/same")
     second = make_skill("two/same")
     reports = [
         SourceReport(group="g", source=local(first.parent, locator="first"), root=first.parent, skills=tuple(discover_skills(first.parent))),
         SourceReport(group="g", source=local(second.parent, locator="second"), root=second.parent, skills=tuple(discover_skills(second.parent))),
     ]
-    merged, shadowed = merge_reports(reports)
-    assert list(merged) == ["same"]
-    assert [(item.name, item.kept, item.dropped) for item in shadowed] == [("same", "first", "second")]
+    with pytest.raises(CatalogError, match="skill 'same' is provided by both first and second"):
+        merge_reports(reports)
 
 
-def test_select_skills(make_skill: WRITE) -> None:
-    root = make_skill("solo")
-    merged = {skill.name: skill for skill in discover_skills(root)}
-    profile = Profile(id="p", title="T", description="D.", groups=("g",))
-    assert [skill.name for skill in select_skills(profile, merged)] == ["solo"]
-    filtered = Profile(id="p", title="T", description="D.", groups=("g",), skills=("solo",))
-    assert [skill.name for skill in select_skills(filtered, merged)] == ["solo"]
-    missing = Profile(id="p", title="T", description="D.", groups=("g",), skills=("nope",))
-    with pytest.raises(CatalogError, match="names skills no source provides: nope"):
-        select_skills(missing, merged)
+def test_merge_reports_rejects_a_duplicate_inside_one_source(tmp_path: Path, make_skill: WRITE) -> None:
+    make_skill("root/a/dupe")
+    make_skill("root/b/dupe")
+    report = SourceReport(group="g", source=local(tmp_path / "root"), root=tmp_path / "root", skills=tuple(discover_skills(tmp_path / "root")))
+    with pytest.raises(CatalogError, match="skill 'dupe' is provided twice by"):
+        merge_reports([report])
 
 
-def test_compose_empty_set(make_skill: WRITE) -> None:
-    profile = Profile(id="p", title="T", description="D.", groups=("g",))
-    empty_local = SourceReport(group="g", source=local(make_skill("solo")), root=make_skill("solo"))
+def test_resolve_skillset_uses_all_groups_by_default(make_skill: WRITE) -> None:
+    root = make_skill("root/a")
+    loaded = config([Group(name="g", sources=(local(root.parent),))])
+    resolution = resolve_skillset(loaded, make_cache(make_skill))
+    assert resolution.skillset.name == "p"
+    assert [skill.name for skill in resolution.skills] == ["a"]
+    assert len(resolution.sources) == 1
+
+
+def test_resolve_skillset_selects_groups_in_order(make_skill: WRITE) -> None:
+    first = make_skill("one/a")
+    second = make_skill("two/b")
+    loaded = config(
+        [
+            Group(name="g1", sources=(local(first.parent),)),
+            Group(name="g2", sources=(local(second.parent),)),
+        ],
+        skillset_groups=("g2", "g1"),
+    )
+    assert [skill.name for skill in resolve_skillset(loaded, make_cache(make_skill)).skills] == ["b", "a"]
+
+
+def test_resolve_skillset_rejects_a_duplicate_between_groups(make_skill: WRITE) -> None:
+    first = make_skill("one/same")
+    second = make_skill("two/same")
+    loaded = config(
+        [
+            Group(name="g1", sources=(local(first.parent, locator="first"),)),
+            Group(name="g2", sources=(local(second.parent, locator="second"),)),
+        ],
+    )
+    with pytest.raises(CatalogError, match="provided by both first and second"):
+        resolve_skillset(loaded, make_cache(make_skill))
+
+
+def test_resolve_skillset_rejects_an_empty_local_set(tmp_path: Path, make_skill: WRITE) -> None:
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    loaded = config([Group(name="g", sources=(local(empty),))])
     with pytest.raises(CatalogError, match="resolved to 0 skills$"):
-        compose(profile, [empty_local])
-    empty_git = SourceReport(group="g", source=git(), root=None, skipped="is not synced")
+        resolve_skillset(loaded, make_cache(make_skill))
+
+
+def test_resolve_skillset_hints_at_sync_for_an_empty_git_set(make_skill: WRITE) -> None:
+    loaded = config([Group(name="g", sources=(git(optional=True),))])
     with pytest.raises(CatalogError, match="run skillsets-mcp sync"):
-        compose(profile, [empty_git])
+        resolve_skillset(loaded, make_cache(make_skill))
 
 
 def git(*, subdir: str | None = None, optional: bool = False) -> GitSource:
     return GitSource(locator="owner/repo", url="https://github.com/owner/repo.git", subdir=subdir, optional=optional)
 
 
-def test_resolve_profile(make_skill: WRITE) -> None:
-    root = make_skill("root/a")
-    loaded = config([Group(name="g", sources=(local(root.parent),))])
-    resolution = resolve_profile(loaded, "p", make_skill("cache"))
-    assert [skill.name for skill in resolution.skills] == ["a"]
-    assert resolution.profile.id == "p"
-    assert resolution.shadowed == ()
-
-
-def test_resolve_profile_shadowed(make_skill: WRITE) -> None:
-    first = make_skill("one/dupe")
-    second = make_skill("two/dupe")
-    loaded = config(
-        [
-            Group(name="g1", sources=(local(first.parent, locator="first"),)),
-            Group(name="g2", sources=(local(second.parent, locator="second"),)),
-        ]
-    )
-    resolution = resolve_profile(loaded, "p", make_skill("cache"))
-    assert [(item.name, item.kept, item.dropped) for item in resolution.shadowed] == [("dupe", "first", "second")]
-
-
 def local(root: Path, *, optional: bool = False, locator: str | None = None) -> LocalSource:
     return LocalSource(locator=locator or str(root), path=root, optional=optional)
 
 
-def config(groups: list[Group], *, skills: tuple[str, ...] | None = None) -> Config:
-    profile = Profile(id="p", title="T", description="D.", groups=tuple(group.name for group in groups), skills=skills)
-    return Config(groups={group.name: group for group in groups}, profiles={"p": profile}, files=(Path("conf.toml"),))
+def config(groups: list[Group], *, skillset_groups: tuple[str, ...] | None = None) -> Config:
+    skillset = Skillset(name="p", title="T", description="D.", groups=skillset_groups, path=Path("conf.toml"))
+    return Config(groups={group.name: group for group in groups}, skillsets=(skillset,), files=(Path("conf.toml"),))
+
+
+def make_cache(make_skill: WRITE) -> Path:
+    return make_skill("cache").parent
