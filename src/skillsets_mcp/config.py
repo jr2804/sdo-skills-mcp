@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from layered_config import Hierarchy, HierarchyError, SingleEntry, TableEntry, load
+from config_hierarchy import Hierarchy, HierarchyError, SingleEntry, TableEntry, load
 from skillsets_mcp.errors import ConfigError
 from skillsets_mcp.sources import SkillSource, parse_source
 

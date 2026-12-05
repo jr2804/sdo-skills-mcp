@@ -14,7 +14,7 @@ classifiers = [
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 dependencies = [
-    "layered-config-toml",
+    "config-hierarchy",
     "cyclopts>=5.0.0",
     "fastmcp>=4.2.0",
 ]
@@ -48,21 +48,21 @@ source = "uv-dynamic-versioning"
 fallback-version = "0.0.0"
 
 [tool.uv.workspace]
-members = ["packages/layered-config"]
+members = ["packages/config-hierarchy"]
 
 [tool.uv.sources]
-layered-config-toml = { workspace = true }
+config-hierarchy = { workspace = true }
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "packages/layered-config/tests"]
-pythonpath = ["src", "tests", "packages/layered-config/src"]
+testpaths = ["tests", "packages/config-hierarchy/tests"]
+pythonpath = ["src", "tests", "packages/config-hierarchy/src"]
 cache_dir = "tests/test-cache"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "-v --tb=short --cov=skillsets_mcp --cov=layered_config --cov-report=term-missing --cov-report=html --cov-report=xml"
+addopts = "-v --tb=short --cov=skillsets_mcp --cov=config_hierarchy --cov-report=term-missing --cov-report=html --cov-report=xml"
 
 [tool.coverage.run]
-source = ["skillsets_mcp", "layered_config"]
+source = ["skillsets_mcp", "config_hierarchy"]
 
 [tool.coverage.report]
 fail_under = 100

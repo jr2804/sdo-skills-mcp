@@ -1,4 +1,4 @@
-# layered-config-toml
+# config-hierarchy
 
 Discover, merge and overlay a hierarchy of TOML configuration files — the pattern
 mise, Cargo and many developer tools use: project files first, then a project
@@ -7,7 +7,7 @@ mise, Cargo and many developer tools use: project files first, then a project
 ~~~python
 from pathlib import Path
 
-from layered_config import Hierarchy, load
+from config_hierarchy import Hierarchy, load
 
 hierarchy = Hierarchy(
     project_dir=Path(".config") / "myapp",

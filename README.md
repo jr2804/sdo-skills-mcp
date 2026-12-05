@@ -201,8 +201,8 @@ skillsets-mcp/
 ├── .agents/                    # DOX state files (onboarding, policies, history)
 ├── docs/                       # Zensical documentation
 ├── examples/                   # reference skillsets (etsi, 3gpp, itut)
-├── packages/layered-config/  # generic TOML discovery/merge/overlay
-│   ├── src/layered_config/
+├── packages/config-hierarchy/  # generic TOML discovery/merge/overlay
+│   ├── src/config_hierarchy/
 │   └── tests/
 ├── src/skillsets_mcp/
 │   ├── __about__.py            # version metadata
@@ -221,7 +221,7 @@ skillsets-mcp/
 └── README.md
 ```
 
-The workspace member `packages/layered-config` (`layered-config-toml` on PyPI) owns the generic mechanics -
+The workspace member `packages/config-hierarchy` (published as `config-hierarchy`) owns the generic mechanics -
 discovering the mise-style hierarchy, expanding `--config` paths, merging tables and
 reporting duplicates/overrides. It has no FastMCP or `skillsets_mcp` imports, so it can
 be published on its own; `src/skillsets_mcp/config.py` only interprets `[groups]` and
