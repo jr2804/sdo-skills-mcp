@@ -1,5 +1,5 @@
 [project]
-name = "config-hierarchy"
+name = "layered-config-toml"
 dynamic = ["version"]
 description = "Discover, merge and overlay a mise-style hierarchy of TOML configuration files."
 readme = "README.md"
@@ -23,7 +23,7 @@ requires = ["hatchling", "uv-dynamic-versioning"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/config_hierarchy"]
+packages = ["src/layered_config"]
 
 [tool.hatch.version]
 source = "uv-dynamic-versioning"

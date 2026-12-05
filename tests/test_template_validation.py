@@ -22,17 +22,17 @@ def test_coverage_gate() -> None:
     addopts = data["tool"]["pytest"]["ini_options"]["addopts"]
 
     assert "--cov=skillsets_mcp" in addopts
-    assert "--cov=config_hierarchy" in addopts
-    assert data["tool"]["coverage"]["run"]["source"] == ["skillsets_mcp", "config_hierarchy"]
+    assert "--cov=layered_config" in addopts
+    assert data["tool"]["coverage"]["run"]["source"] == ["skillsets_mcp", "layered_config"]
     assert data["tool"]["coverage"]["report"]["fail_under"] == 100
 
 
 def test_workspace_member_is_wired() -> None:
     data = pyproject()
 
-    assert data["tool"]["uv"]["workspace"]["members"] == ["packages/config-hierarchy"]
-    assert data["tool"]["uv"]["sources"] == {"config-hierarchy": {"workspace": True}}
-    assert "config-hierarchy" in data["project"]["dependencies"]
+    assert data["tool"]["uv"]["workspace"]["members"] == ["packages/layered-config"]
+    assert data["tool"]["uv"]["sources"] == {"layered-config-toml": {"workspace": True}}
+    assert "layered-config-toml" in data["project"]["dependencies"]
 
 
 def test_packaging_includes_the_package() -> None:

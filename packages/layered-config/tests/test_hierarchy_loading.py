@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from config_hierarchy import HierarchyError, MergedConfig, load
+from layered_config import HierarchyError, MergedConfig, load
 
 
 def write(path: Path, text: str) -> Path:

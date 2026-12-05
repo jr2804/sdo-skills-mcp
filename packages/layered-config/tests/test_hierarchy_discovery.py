@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from config_hierarchy import Hierarchy, HierarchyError
+from layered_config import Hierarchy, HierarchyError
 
 LAYOUT = Hierarchy(
     project_dir=Path(".config") / "demo",
